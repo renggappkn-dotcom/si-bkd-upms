@@ -1242,55 +1242,524 @@ function buildStandaloneWordHtml(tpl, data) {
 </html>`;
 }
 
-function downloadCurrentDocx(overrideTpl, overrideData) {
+function dataUriToUint8Array(dataUri) {
+  const b64 = (dataUri || "").split(",")[1] || "";
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onloadend = () => resolve(String(r.result || "").split(",")[1] || "");
+    r.onerror = reject;
+    r.readAsDataURL(blob);
+  });
+}
+
+/* ---------- Generator DOCX OOXML Asli (docx.js) — 100% Valid Microsoft Word ---------- */
+async function buildGenuineDocxBlob(tpl, data) {
+  if (!window.docx) {
+    return null;
+  }
+  const D = window.docx;
+  const prof = appState.profile;
+  const pej = appState.pejabat;
+  const isSptjm = tpl === "SPTJM";
+  const isYellow = tpl === "PENELITIAN" || tpl === "PKM" || tpl === "SK_LPPM";
+  const isSk = tpl === "SK_LPPM";
+  const includeSign = data.include_sign !== false;
+  const tglSuratStr = formatDateId(data.tanggal_surat);
+  const nomor = data.nomor_surat || document.getElementById("inputNomorSurat")?.value || "";
+
+  const FONT = "Times New Roman";
+  const SZ = isSptjm ? 19 : 22; // half-points: 19=9.5pt, 22=11pt
+  const NONE_BDR = { style: D.BorderStyle.NONE, size: 0, color: "auto" };
+  const ALL_NONE = { top: NONE_BDR, bottom: NONE_BDR, left: NONE_BDR, right: NONE_BDR };
+  const THIN_BDR = { style: D.BorderStyle.SINGLE, size: 6, color: "111111" };
+  const ALL_THIN = { top: THIN_BDR, bottom: THIN_BDR, left: THIN_BDR, right: THIN_BDR };
+
+  const tr = (text, opts = {}) => new D.TextRun({
+    text: String(text ?? ""),
+    font: opts.font || FONT,
+    size: opts.size || SZ,
+    bold: !!opts.bold,
+    italics: !!opts.italics,
+    strike: !!opts.strike,
+    underline: opts.underline ? { type: D.UnderlineType.SINGLE } : undefined,
+    color: opts.color || "111111"
+  });
+
+  const p = (runs, opts = {}) => new D.Paragraph({
+    alignment: opts.align || D.AlignmentType.LEFT,
+    spacing: { before: opts.before ?? 0, after: opts.after ?? (isSptjm ? 40 : 100), line: opts.line ?? (isSptjm ? 240 : 276) },
+    indent: opts.indent,
+    children: Array.isArray(runs) ? runs : [tr(runs, opts)]
+  });
+
+  const kvTable = (rows, col1W = 2800, indentLeft = 0) => new D.Table({
+    width: { size: 100, type: D.WidthType.PERCENTAGE },
+    indent: indentLeft ? { size: indentLeft, type: D.WidthType.DXA } : undefined,
+    borders: { top: NONE_BDR, bottom: NONE_BDR, left: NONE_BDR, right: NONE_BDR, insideHorizontal: NONE_BDR, insideVertical: NONE_BDR },
+    rows: rows.map(([k, v, boldVal]) => new D.TableRow({
+      children: [
+        new D.TableCell({
+          width: { size: col1W, type: D.WidthType.DXA },
+          borders: ALL_NONE,
+          margins: { top: 15, bottom: 15, left: 0, right: 60 },
+          children: [p([tr(k)], { after: 10 })]
+        }),
+        new D.TableCell({
+          width: { size: 260, type: D.WidthType.DXA },
+          borders: ALL_NONE,
+          margins: { top: 15, bottom: 15, left: 0, right: 40 },
+          children: [p([tr(":")], { after: 10, align: D.AlignmentType.CENTER })]
+        }),
+        new D.TableCell({
+          borders: ALL_NONE,
+          margins: { top: 15, bottom: 15, left: 0, right: 0 },
+          children: [p(Array.isArray(v) ? v : [tr(v, { bold: !!boldVal })], { after: 10, align: D.AlignmentType.JUSTIFIED })]
+        })
+      ]
+    }))
+  });
+
+  // 1. Kop Surat UPMS Resmi (Putih / Kuning #FFFF66)
+  const kopFill = isYellow ? "FFFF66" : "FFFFFF";
+  const shading = { fill: kopFill, type: D.ShadingType.CLEAR, color: "auto" };
+  const kopBottomBdr = { top: NONE_BDR, left: NONE_BDR, right: NONE_BDR, bottom: { style: D.BorderStyle.SINGLE, size: 20, color: "111111" } };
+
+  const fakCell = (lines) => new D.TableCell({
+    borders: ALL_NONE,
+    shading,
+    margins: { top: 0, bottom: 0, left: 30, right: 30 },
+    children: lines.map(([txt, bld]) => new D.Paragraph({
+      spacing: { before: 0, after: 10, line: 200 },
+      children: [tr(txt, { font: "Arial", size: 13, bold: !!bld })]
+    }))
+  });
+
+  const fakTable = new D.Table({
+    width: { size: 100, type: D.WidthType.PERCENTAGE },
+    borders: { top: NONE_BDR, bottom: NONE_BDR, left: NONE_BDR, right: NONE_BDR, insideHorizontal: NONE_BDR, insideVertical: NONE_BDR },
+    rows: [new D.TableRow({
+      children: [
+        fakCell([
+          ["FAKULTAS KEGURUAN DAN ILMU PENDIDIKAN", true],
+          ["1. Pendidikan Pancasila dan Kewarganegaraan (S-1)", false],
+          ["2. Pendidikan Ekonomi (S-1)", false],
+          ["3. Pendidikan Matematika (S-1)", false],
+          ["4. Pendidikan Bahasa Inggris (S-1)", false],
+          ["5. Pendidikan IPA (S-1)", false]
+        ]),
+        fakCell([
+          ["FAKULTAS EKONOMI DAN BISNIS", true],
+          ["1. Manajemen (S-1)", false],
+          ["2. Akuntansi (S-1)", false],
+          ["3. Bisnis Digital (S-1)", false],
+          ["FAKULTAS PERTANIAN", true],
+          ["Agribisnis (S1)", false]
+        ]),
+        fakCell([
+          ["FAKULTAS HUKUM", true],
+          ["Hukum (S-1)", false],
+          ["", false],
+          ["FAKULTAS TEKNIK", true],
+          ["1. Teknologi Informasi (S-1)", false],
+          ["2. Teknik Industri (S-1)", false]
+        ])
+      ]
+    })]
+  });
+
+  const addrText = isSptjm
+    ? "Kampus : JL. Abdul Rahman Saleh Nomor 21 Nganjuk 64412   08113504417"
+    : "Kampus : JL. Abdul Rahman Saleh Nomor 21  (0358) 321447-330650  (0358) 321447 Nganjuk 64412";
+  const emailText = isSptjm
+    ? "E-mail : humas@upms.ac.id"
+    : isSk ? "E-mail : lppm@upms.ac.id" : "E-mail : universitaspgrimpusindok@gmail.com";
+
+  const kopRightChildren = [];
+  if (isSk) {
+    kopRightChildren.push(p([tr("LEMBAGA PENELITIAN DAN PENGABDIAN PADA MASYARAKAT", { bold: true, size: 20 })], { align: D.AlignmentType.CENTER, after: 20 }));
+  }
+  kopRightChildren.push(
+    p([tr("UNIVERSITAS PGRI MPU SINDOK", { bold: true, size: 28 })], { align: D.AlignmentType.CENTER, after: 0 }),
+    p([tr("(UPMS)", { bold: true, size: 26 })], { align: D.AlignmentType.CENTER, after: 40 }),
+    fakTable,
+    p([tr(addrText, { size: 16 })], { align: D.AlignmentType.CENTER, before: 40, after: 0 }),
+    p([tr(emailText, { size: 16 })], { align: D.AlignmentType.CENTER, after: 40 })
+  );
+
+  const kopTable = new D.Table({
+    width: { size: 100, type: D.WidthType.PERCENTAGE },
+    borders: { top: NONE_BDR, left: NONE_BDR, right: NONE_BDR, bottom: { style: D.BorderStyle.SINGLE, size: 20, color: "111111" }, insideHorizontal: NONE_BDR, insideVertical: NONE_BDR },
+    rows: [new D.TableRow({
+      children: [
+        new D.TableCell({
+          width: { size: 1500, type: D.WidthType.DXA },
+          verticalAlign: D.VerticalAlign.CENTER,
+          borders: kopBottomBdr,
+          shading,
+          margins: { top: 80, bottom: 80, left: 60, right: 60 },
+          children: [new D.Paragraph({
+            alignment: D.AlignmentType.CENTER,
+            children: [new D.ImageRun({ data: dataUriToUint8Array(OFFICIAL_ASSETS.logo_upms), transformation: { width: 72, height: 72 } })]
+          })]
+        }),
+        new D.TableCell({
+          verticalAlign: D.VerticalAlign.CENTER,
+          borders: kopBottomBdr,
+          shading,
+          margins: { top: 60, bottom: 60, left: 40, right: 60 },
+          children: kopRightChildren
+        })
+      ]
+    })]
+  });
+
+  // Helper Blok TTD Kanan (Rektor / LPPM)
+  const buildRightSignTable = (isRektor) => {
+    const signParas = [p([tr(`Nganjuk, ${tglSuratStr}`)], { after: 20 })];
+    if (isRektor) {
+      signParas.push(p([tr("Rektor Universitas PGRI Mpu Sindok,")], { after: 40 }));
+      if (includeSign) {
+        signParas.push(new D.Paragraph({
+          spacing: { before: 0, after: 40 },
+          children: [
+            new D.ImageRun({ data: dataUriToUint8Array(OFFICIAL_ASSETS.stempel_rektor), transformation: { width: 68, height: 68 } }),
+            new D.ImageRun({ data: dataUriToUint8Array(OFFICIAL_ASSETS.ttd_rektor), transformation: { width: 100, height: 60 } })
+          ]
+        }));
+      } else {
+        signParas.push(p([tr("")], { before: 500, after: 200 }));
+      }
+      signParas.push(
+        p([tr(pej.rektor_nama, { bold: true, underline: true })], { after: 20 }),
+        p([tr(`NIP: ${pej.rektor_nip}`)], { after: 0 })
+      );
+    } else if (includeSign) {
+      signParas.push(new D.Paragraph({
+        spacing: { before: 0, after: 0 },
+        children: [new D.ImageRun({ data: dataUriToUint8Array(OFFICIAL_ASSETS.ttd_stempel_lppm), transformation: { width: 185, height: 110 } })]
+      }));
+    } else {
+      signParas.push(
+        p([tr("Kepala LPPM UPMS")], { after: 600 }),
+        p([tr(pej.lppm_nama, { bold: true })], { after: 20 }),
+        p([tr(`NIDN. ${pej.lppm_nidn}`)], { after: 0 })
+      );
+    }
+
+    return new D.Table({
+      width: { size: 100, type: D.WidthType.PERCENTAGE },
+      borders: { top: NONE_BDR, bottom: NONE_BDR, left: NONE_BDR, right: NONE_BDR, insideHorizontal: NONE_BDR, insideVertical: NONE_BDR },
+      rows: [new D.TableRow({
+        children: [
+          new D.TableCell({ width: { size: 55, type: D.WidthType.PERCENTAGE }, borders: ALL_NONE, children: [p("")] }),
+          new D.TableCell({ width: { size: 45, type: D.WidthType.PERCENTAGE }, borders: ALL_NONE, children: signParas })
+        ]
+      })]
+    });
+  };
+
+  const children = [kopTable];
+
+  if (tpl === "DL") {
+    const tglTugasStr = formatDateRangeId(data.dl_tgl_mulai, data.dl_tgl_selesai);
+    children.push(
+      p([tr("S U R A T   T U G A S", { bold: true, underline: true, size: 24 })], { align: D.AlignmentType.CENTER, before: 200, after: 40 }),
+      p([tr(`Nomor: ${nomor}`, { bold: true })], { align: D.AlignmentType.CENTER, after: 220 }),
+      p([tr("Yang bertandatangan dibawah ini,")], { after: 80 }),
+      kvTable([
+        ["Nama", pej.rektor_nama, true],
+        ["NIP", pej.rektor_nip, true],
+        ["Jabatan", "Rektor Universitas PGRI Mpu Sindok", true]
+      ], 2200),
+      p([tr("Dengan ini memberikan tugas kepada:")], { before: 140, after: 80 }),
+      kvTable([
+        ["Nama", prof.nama, true],
+        ["NUPTK", prof.nuptk, true],
+        ["Jabatan", data.dl_jabatan, true],
+        ["Macam tugas", data.dl_macam, false],
+        ["Tanggal tugas", tglTugasStr, false],
+        ["Lama Tugas", `${data.dl_lama} ${data.dl_jenis_hari}`, false]
+      ], 2200),
+      p([tr("Demikian surat tugas ini di buat agar dilaksanakan dengan sungguh-sungguh dan bertanggungjawab.")], { before: 200, after: 260, align: D.AlignmentType.JUSTIFIED }),
+      buildRightSignTable(true)
+    );
+  } else if (tpl === "PENELITIAN") {
+    children.push(
+      p([tr("S U R A T   T U G A S", { bold: true, underline: true, size: 24 })], { align: D.AlignmentType.CENTER, before: 200, after: 40 }),
+      p([tr(`Nomor : ${nomor}`, { bold: true })], { align: D.AlignmentType.CENTER, after: 220 }),
+      p([tr("Dalam rangka melaksanakan Tri Dharma Perguruan Tinggi dan pemenuhan sesuai PO BKD 2021 bagi dosen, maka dengan ini Kepala LPPM Universitas PGRI Mpu Sindok memberi tugas kepada:")], { after: 140, align: D.AlignmentType.JUSTIFIED })
+    );
+    (data.pen_members || []).forEach(m => {
+      children.push(kvTable([
+        ["Nama", m.nama, true],
+        [m.id_label || "NUPTK", m.id_val, false],
+        ["Jabatan", m.jabatan, false]
+      ], 1800, 600));
+      children.push(p("", { after: 60 }));
+    });
+    const tugasKalimat = data.pen_sub_jenis === "Penulisan Buku Ajar/Book Chapter"
+      ? `Untuk melaksanakan Penulisan Buku Ajar/Book Chapter dengan judul “${data.pen_judul}”.`
+      : data.pen_sub_jenis === "Diklat/Seminar/Webinar"
+        ? `Untuk melaksanakan kegiatan “${data.pen_judul}”${data.pen_detail_tambahan ? `, ${data.pen_detail_tambahan}` : ""}.`
+        : `Untuk melaksanakan Penelitian dengan judul “${data.pen_judul}”.`;
+    children.push(p([tr(tugasKalimat, { bold: true })], { before: 120, after: 120, align: D.AlignmentType.JUSTIFIED }));
+    if (data.pen_lama || data.pen_jp) {
+      const extraRows = [];
+      if (data.pen_lama) extraRows.push(["Lama Tugas", data.pen_lama, false]);
+      if (data.pen_jp) extraRows.push(["Total Jam", data.pen_jp, false]);
+      children.push(kvTable(extraRows, 1800, 600));
+    }
+    children.push(
+      p([tr("Demikian surat tugas ini di buat agar dilaksanakan dengan sungguh-sungguh dan bertanggungjawab.")], { before: 160, after: 240, align: D.AlignmentType.JUSTIFIED }),
+      buildRightSignTable(false)
+    );
+  } else if (tpl === "PKM") {
+    const hdrCell = (t, w) => new D.TableCell({
+      width: w ? { size: w, type: D.WidthType.PERCENTAGE } : undefined,
+      borders: ALL_THIN,
+      shading: { fill: "F5F5F5", type: D.ShadingType.CLEAR, color: "auto" },
+      margins: { top: 60, bottom: 60, left: 80, right: 80 },
+      children: [p([tr(t, { bold: true, size: 20 })], { align: D.AlignmentType.CENTER, after: 0 })]
+    });
+    const bodyCell = (t, align) => new D.TableCell({
+      borders: ALL_THIN,
+      margins: { top: 50, bottom: 50, left: 80, right: 80 },
+      children: [p([tr(t, { size: 20 })], { align: align || D.AlignmentType.LEFT, after: 0 })]
+    });
+    const pkmTable = new D.Table({
+      width: { size: 100, type: D.WidthType.PERCENTAGE },
+      rows: [
+        new D.TableRow({ children: [hdrCell("No", 8), hdrCell("Nama Lengkap", 40), hdrCell("Status", 28), hdrCell("NIDN/NIM", 24)] }),
+        ...(data.pkm_members || []).map((m, i) => new D.TableRow({
+          children: [
+            bodyCell(`${i + 1}.`, D.AlignmentType.CENTER),
+            bodyCell(m.nama),
+            bodyCell(m.status),
+            bodyCell(m.id_val, D.AlignmentType.CENTER)
+          ]
+        }))
+      ]
+    });
+    children.push(
+      p([tr("S U R A T   T U G A S", { bold: true, underline: true, size: 24 })], { align: D.AlignmentType.CENTER, before: 200, after: 40 }),
+      p([tr(`Nomor : ${nomor}`, { bold: true })], { align: D.AlignmentType.CENTER, after: 200 }),
+      p([tr("Dalam rangka melaksanakan Tri Dharma Perguruan Tinggi dan pemenuhan sesuai PO BKD 2021 bagi dosen, maka dengan ini Kepala LPPM Universitas PGRI Mpu Sindok memberi tugas kepada:")], { after: 140, align: D.AlignmentType.JUSTIFIED }),
+      pkmTable,
+      p([tr(`Untuk melaksanakan Pengabdian kepada Masyarakat (PkM) di ${data.pkm_lokasi} tentang “${data.pkm_judul}” pada tanggal ${formatDateId(data.pkm_tgl_mulai)} sampai dengan ${formatDateId(data.pkm_tgl_selesai)}.`, { bold: true })], { before: 180, after: 120, align: D.AlignmentType.JUSTIFIED }),
+      kvTable([["Lama Tugas", data.pkm_lama, false]], 1800, 600),
+      p([tr("Demikian surat tugas ini di buat agar dilaksanakan dengan sungguh-sungguh dan bertanggungjawab disertai dengan laporan kegiatan terstruktur.")], { before: 160, after: 240, align: D.AlignmentType.JUSTIFIED }),
+      buildRightSignTable(false)
+    );
+  } else if (tpl === "SK_LPPM") {
+    const anggotaRows = (data.sk_anggota || []).flatMap((a, i) => [
+      [`Nama Anggota ${i + 1}`, a.nama || "-", false],
+      ["NIDN/NIP", a.id_val || "-", false]
+    ]);
+    children.push(
+      p([tr("SURAT KETERANGAN", { bold: true, underline: true, size: 24 })], { align: D.AlignmentType.CENTER, before: 200, after: 40 }),
+      p([tr(`Nomor : ${nomor}`, { bold: true })], { align: D.AlignmentType.CENTER, after: 200 }),
+      p([tr("Yang bertanda tangan dibawah ini :")], { after: 80 }),
+      kvTable([
+        ["Nama", pej.lppm_nama, false],
+        ["NIDN", pej.lppm_nidn, false],
+        ["Jabatan", "Kepala LPPM Universitas PGRI Mpu Sindok Nganjuk", false],
+        ["Alamat Kantor", "Jl. Abdul Rahman Saleh No 21 Nganjuk", false]
+      ], 2200, 400),
+      p([tr("Dengan ini menerangkan kepada :")], { before: 120, after: 80 }),
+      kvTable([
+        ["Nama Ketua", data.sk_ketua_nama, false],
+        ["NIDN/NIM", data.sk_ketua_id, false],
+        ...anggotaRows
+      ], 2200, 400),
+      p([
+        tr(`Bahwa yang bersangkutan telah melaksanakan ${data.sk_jenis} dengan judul `),
+        tr(`“${data.sk_judul}”`, { bold: true }),
+        tr(" dan hasilnya telah dilaporkan di LPPM Universitas PGRI Mpu Sindok Nganjuk.")
+      ], { before: 160, after: 120, align: D.AlignmentType.JUSTIFIED }),
+      p([tr("Demikian surat keterangan ini dibuat untuk digunakan sebagaimana mestinya.")], { after: 240 }),
+      buildRightSignTable(false)
+    );
+  } else {
+    // SPTJM (Presisi 1 Halaman A4)
+    const sptjmSignTable = new D.Table({
+      width: { size: 100, type: D.WidthType.PERCENTAGE },
+      borders: { top: NONE_BDR, bottom: NONE_BDR, left: NONE_BDR, right: NONE_BDR, insideHorizontal: NONE_BDR, insideVertical: NONE_BDR },
+      rows: [new D.TableRow({
+        children: [
+          new D.TableCell({
+            width: { size: 52, type: D.WidthType.PERCENTAGE },
+            borders: ALL_NONE,
+            children: [
+              p([tr("")], { after: 10 }),
+              p([tr("Mengetahui :")], { after: 10 }),
+              p([tr("Rektor/"), tr("Ketua/Direktur", { strike: true }), tr(" **)")], { after: 20 }),
+              includeSign
+                ? new D.Paragraph({
+                    spacing: { before: 0, after: 20 },
+                    children: [
+                      new D.ImageRun({ data: dataUriToUint8Array(OFFICIAL_ASSETS.stempel_rektor), transformation: { width: 58, height: 58 } }),
+                      new D.ImageRun({ data: dataUriToUint8Array(OFFICIAL_ASSETS.ttd_rektor), transformation: { width: 88, height: 52 } })
+                    ]
+                  })
+                : p([tr("")], { before: 420, after: 120 }),
+              p([tr(pej.rektor_nama.toUpperCase(), { bold: true })], { after: 10 }),
+              p([tr(`NIP : ${pej.rektor_nip}`)], { after: 0 })
+            ]
+          }),
+          new D.TableCell({
+            width: { size: 48, type: D.WidthType.PERCENTAGE },
+            borders: ALL_NONE,
+            children: [
+              p([tr(`Nganjuk, ${tglSuratStr}`)], { after: 10 }),
+              p([tr("Yang membuat Pernyataan,")], { after: 10 }),
+              p([tr("")], { after: 20 }),
+              p([tr("")], { before: 420, after: 120 }),
+              p([tr(prof.nama.toUpperCase(), { bold: true })], { after: 10 }),
+              p([tr(`NIDN : ${prof.nidn}`)], { after: 0 })
+            ]
+          })
+        ]
+      })]
+    });
+
+    const poin = (num, runs) => p([tr(`${num}. `), ...(Array.isArray(runs) ? runs : [tr(runs)])], {
+      align: D.AlignmentType.JUSTIFIED,
+      after: 35,
+      indent: { left: 260, hanging: 260 }
+    });
+
+    children.push(
+      p([tr("SURAT PERNYATAAN TANGGUNG JAWAB MUTLAK", { bold: true, size: 22 })], { align: D.AlignmentType.CENTER, before: 120, after: 100 }),
+      p([tr("Yang bertanda tangan di bawah ini :")], { after: 40 }),
+      kvTable([
+        ["Nama", prof.nama.toUpperCase(), true],
+        ["NIP", prof.nip, false],
+        ["NIDN", prof.nidn, false],
+        ["Nomor Sertifikat Pendidik", prof.serdik, false],
+        ["NPWP", prof.npwp, false],
+        ["Nomor Rekening / Nama", prof.rekening, false],
+        ["Jabatan Fungsional", `${prof.jafung}      Tmt. : ${formatDateId(prof.tmt_jafung)}`, false],
+        ["Pangkat/Golongan", `${prof.pangkat}    Tmt. : ${formatDateId(prof.tmt_pangkat)}`, false],
+        ["Masa Kerja", data.sptjm_masa_kerja, false],
+        ["PTS Tempat Bekerja", prof.pts, false],
+        ["Alamat Tempat Tinggal", prof.alamat, false],
+        ["Nomor HP", prof.hp, false]
+      ], 2600),
+      p([tr("dengan ini menyatakan bahwa :")], { before: 60, after: 40 }),
+      poin(1, "Saya sampai dengan tertanggal Surat Pernyataan Tanggung Jawab Mutlak ini TIDAK SEDANG Tugas Belajar dan TIDAK SEDANG terikat BPPS/BPPDN/BPPLN/BUDI-DN/BUDI-LN;"),
+      poin(2, [
+        tr("Saya aktif penuh waktu melaksanakan Tri Dharma Perguruan Tinggi sejak "),
+        tr(`${data.sptjm_lkd}***)`, { bold: true, underline: true }),
+        tr(" dan sanggup aktif melaksanakan Tri Dharma Perguruan Tinggi "),
+        tr(`${data.sptjm_kontrak} ***)`, { bold: true, underline: true }),
+        tr(";")
+      ]),
+      poin(3, "Saya tidak terikat sebagai pegawai tetap pada Institusi / Lembaga lain;"),
+      poin(4, "Saya bersedia tunjangan profesi dan tunjangan kehormatan saya dihentikan, apabila terjadi hal-hal yang menyebabkan dihentikannya / dibatalkannya tunjangan profesi dan tunjangan kehormatan sebagaimana yang diatur oleh peraturan perundang-undangan yang berlaku;"),
+      poin(5, "Seluruh data dan informasi yang tercantum pada surat pernyataan tanggung jawab mutlak ini dan berkas Laporan Kinerja Dosen yang saya sertakan adalah benar dan sesuai dengan aslinya."),
+      poin(6, "Apabila ternyata di kemudian hari terbukti terdapat kelebihan atas pembayaran tunjangan profesi dan tunjangan kehormatan yang saya terima, saya bersedia mengembalikan kelebihan tersebut ke Kas Negara;"),
+      poin(7, "Apabila ternyata di kemudian hari terbukti bahwa pernyataan ini tidak benar dan mengakibatkan kerugian Negara maka saya bersedia mengembalikan seluruh tunjangan profesi dan tunjangan kehormatan yang telah saya terima dan menerima sanksi sesuai peraturan perundang-undangan yang berlaku dan tuntutan hukum lainnya."),
+      p([tr("Demikian Surat Pernyataan ini saya buat dengan sebenarnya tanpa ada tekanan dari pihak lain.")], { before: 60, after: 80 }),
+      sptjmSignTable,
+      p([tr("Keterangan :", { bold: true, underline: true, size: 16 })], { before: 100, after: 10 }),
+      p([tr("*)   Dosen tetap yayasan isi dengan Pangkat/Golongan dan masa kerja sesuai SK Inpassing/Penyetaraan Pangkat", { size: 16 })], { after: 10 }),
+      p([tr("**)  Coret yang tidak perlu", { size: 16 })], { after: 10 }),
+      p([tr("***) Sesuaikan dengan semester Laporan Kinerja Dosen dan semester Kontrak Beban Kerja Dosen yang dilaporkan", { size: 16 })], { after: 0 })
+    );
+  }
+
+  const doc = new D.Document({
+    sections: [{
+      properties: {
+        page: {
+          size: { width: 11906, height: 16838 }, // A4 exact twips
+          margin: { top: isSptjm ? 420 : 620, bottom: isSptjm ? 420 : 620, left: 840, right: 840 }
+        }
+      },
+      children
+    }]
+  });
+
+  return await D.Packer.toBlob(doc);
+}
+
+async function downloadCurrentDocx(overrideTpl, overrideData) {
   const tpl = overrideTpl || activeTemplate;
   const data = overrideData || formState;
+  const baseName = buildFileBaseName(tpl, data);
+  try {
+    const docxBlob = await buildGenuineDocxBlob(tpl, data);
+    if (docxBlob) {
+      triggerBlobDownload(docxBlob, `${baseName}.docx`);
+      showToast("File DOCX asli (Microsoft Word) berhasil diunduh.", "success");
+      return;
+    }
+  } catch (err) {
+    console.warn("docx.js fallback:", err);
+  }
+  // Fallback .doc jika CDN offline
   const html = buildStandaloneWordHtml(tpl, data);
-  const blob = new Blob(["\ufeff", html], { type: "application/msword" });
+  const docBlob = new Blob(["\ufeff", html], { type: "application/msword" });
+  triggerBlobDownload(docBlob, `${baseName}.doc`);
+  showToast("File DOC berhasil diunduh (mode fallback).", "info");
+}
+
+function triggerBlobDownload(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${buildFileBaseName(tpl, data)}.docx`;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-  showToast("File DOCX berhasil diunduh.", "success");
+  setTimeout(() => URL.revokeObjectURL(url), 2500);
 }
 
-function downloadCurrentPdf(overrideTpl, overrideData) {
-  const tpl = overrideTpl || activeTemplate;
-  const data = overrideData || formState;
+/* ---------- Generator PDF Presisi 1 Halaman A4 (Anti Blank Page) ---------- */
+async function renderPdfViaVisibleOverlay(tpl, data, mode = "save") {
   const filename = `${buildFileBaseName(tpl, data)}.pdf`;
 
-  if (!window.html2pdf) {
-    window.print();
-    return;
-  }
+  // Overlay terlihat singkat di viewport (top:0, left:0) agar html2canvas TIDAK pernah blank/terpotong
+  const overlay = document.createElement("div");
+  overlay.style.cssText = "position:fixed;inset:0;background:rgba(28,28,25,0.72);z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;overflow:auto;padding:0;margin:0;";
 
-  showToast("Menyiapkan file PDF presisi 1 halaman A4...", "info");
+  const banner = document.createElement("div");
+  banner.style.cssText = "position:fixed;top:16px;right:20px;z-index:100000;background:#1C1C19;color:#FCF9F4;padding:10px 16px;border-radius:10px;font-family:Manrope,sans-serif;font-size:13px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,0.35);";
+  banner.textContent = "Merender PDF presisi 1 halaman A4...";
 
-  // Render di container tersembunyi pada top:0 agar html2canvas TIDAK kena offset scroll halaman
-  const host = document.createElement("div");
-  host.style.cssText = "position:fixed;left:-10000px;top:0;width:794px;background:#FFFFFF;z-index:-1;margin:0;padding:0;";
+  const stage = document.createElement("div");
+  stage.style.cssText = "width:794px;background:#FFFFFF;margin:0;padding:0;box-shadow:none;position:relative;";
 
   const paper = document.createElement("div");
   paper.className = "a4-paper";
-  paper.style.cssText = "width:794px;min-height:auto;height:auto;max-width:794px;box-shadow:none;border-radius:0;margin:0;background:#FFFFFF;color:#111111;";
+  paper.style.cssText = "width:794px;min-height:auto;height:auto;max-width:794px;box-shadow:none;border-radius:0;margin:0;padding:0;background:#FFFFFF;color:#111111;";
   paper.innerHTML = buildDocumentHtml(tpl, data);
 
-  host.appendChild(paper);
-  document.body.appendChild(host);
+  stage.appendChild(paper);
+  overlay.appendChild(stage);
+  overlay.appendChild(banner);
+  document.body.appendChild(overlay);
 
-  // Pastikan tinggi konten selalu muat tepat di 1 halaman A4 (1120px pada lebar 794px)
-  const measuredH = paper.scrollHeight;
+  // Tunggu semua gambar base64 selesai decode + layout stabil
+  const imgs = Array.from(paper.querySelectorAll("img"));
+  await Promise.all(imgs.map(img => img.decode ? img.decode().catch(() => {}) : Promise.resolve()));
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
   const maxA4H = 1110;
+  const measuredH = paper.scrollHeight;
   if (measuredH > maxA4H) {
     const scale = maxA4H / measuredH;
     paper.style.transformOrigin = "top center";
     paper.style.transform = `scale(${scale.toFixed(4)})`;
-    host.style.height = `${maxA4H}px`;
-    host.style.overflow = "hidden";
+    stage.style.height = `${maxA4H}px`;
+    stage.style.overflow = "hidden";
   }
 
   const opt = {
@@ -1303,22 +1772,39 @@ function downloadCurrentPdf(overrideTpl, overrideData) {
       backgroundColor: "#FFFFFF",
       scrollX: 0,
       scrollY: 0,
-      x: 0,
-      y: 0,
-      windowWidth: 794,
-      height: Math.min(measuredH, maxA4H)
+      windowWidth: 794
     },
     jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
     pagebreak: { mode: ["avoid-all"] }
   };
 
-  window.html2pdf().set(opt).from(host).save().then(() => {
-    host.remove();
-    showToast("File PDF 1 halaman A4 berhasil diunduh.", "success");
-  }).catch(() => {
-    host.remove();
+  try {
+    const worker = window.html2pdf().set(opt).from(stage);
+    if (mode === "base64") {
+      const dataUri = await worker.outputPdf("datauristring");
+      return String(dataUri || "").split(",")[1] || "";
+    }
+    await worker.save();
+    return true;
+  } finally {
+    overlay.remove();
+  }
+}
+
+async function downloadCurrentPdf(overrideTpl, overrideData) {
+  const tpl = overrideTpl || activeTemplate;
+  const data = overrideData || formState;
+  if (!window.html2pdf) {
     window.print();
-  });
+    return;
+  }
+  try {
+    await renderPdfViaVisibleOverlay(tpl, data, "save");
+    showToast("File PDF 1 halaman A4 berhasil diunduh.", "success");
+  } catch (err) {
+    console.error("PDF error:", err);
+    window.print();
+  }
 }
 
 /* ---------- Simpan & Generate (Optimistic UI + CORS-Safe POST) ---------- */
@@ -1368,10 +1854,22 @@ async function handleGenerateAndSave() {
   btn.disabled = true;
   btn.innerHTML = `<span>Menyimpan ke Drive...</span>`;
   try {
+    let pdfB64 = "";
+    let docxB64 = "";
+    try {
+      if (window.html2pdf) pdfB64 = await renderPdfViaVisibleOverlay(activeTemplate, snapshot, "base64");
+    } catch (e) { console.warn("PDF b64 fallback:", e); }
+    try {
+      const dBlob = await buildGenuineDocxBlob(activeTemplate, snapshot);
+      if (dBlob) docxB64 = await blobToBase64(dBlob);
+    } catch (e) { console.warn("DOCX b64 fallback:", e); }
+
     const res = await gasPost({
       action: "generateLetter",
       record: newRecord,
       html_content: buildStandaloneWordHtml(activeTemplate, snapshot),
+      pdf_base64: pdfB64,
+      docx_base64: docxB64,
       file_base_name: buildFileBaseName(activeTemplate, snapshot)
     });
     if (!res.ok) throw new Error(res.error || "Gagal menyimpan ke Google Drive");
