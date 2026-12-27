@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SI-BKD UPMS — Generator & Arsip Bukti Laporan BKD</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Noto+Serif:ital,wght@0,400;0,700;1,400;1,700&family=Roboto+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Sticky Top Bar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <i data-lucide="file-badge-2" style="width:20px;height:20px;"></i>
+        </div>
+        <div>
+          <div class="brand-title-row">
+            <h1 class="brand-title">SI-BKD UPMS</h1>
+            <span id="modeBadge" class="badge-pill badge-teal mono">MOCK_MODE</span>
+          </div>
+          <p class="brand-sub">Generator &amp; Arsip Bukti Laporan BKD — Universitas PGRI Mpu Sindok</p>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" role="tablist" aria-label="Navigasi Utama">
+        <button class="nav-tab active" data-view="generator" onclick="switchView('generator')">
+          <i data-lucide="file-pen-line" style="width:15px;height:15px;"></i>
+          <span>Generator Surat</span>
+        </button>
+        <button class="nav-tab" data-view="arsip" onclick="switchView('arsip')">
+          <i data-lucide="archive" style="width:15px;height:15px;"></i>
+          <span>Arsip &amp; Riwayat</span>
+          <span id="navHistoryCount" class="nav-count">0</span>
+        </button>
+        <button class="nav-tab" data-view="profil" onclick="switchView('profil')">
+          <i data-lucide="user-cog" style="width:15px;height:15px;"></i>
+          <span>Master Profil &amp; Drive</span>
+        </button>
+      </nav>
+
+      <div class="topbar-actions">
+        <select id="periodSelect" class="select" style="width:auto;min-width:170px;font-weight:600;" aria-label="Pilih Periode Semester" onchange="handlePeriodChange(this.value)"></select>
+        <button class="btn" onclick="openPeriodModal()" title="Tambah Tahun Akademik / Semester Baru">
+          <i data-lucide="plus" style="width:15px;height:15px;"></i>
+          <span>Periode</span>
+        </button>
+        <button id="themeToggleBtn" class="btn btn-icon" onclick="toggleTheme()" title="Ganti Mode Terang / Gelap" aria-label="Ganti Tema">
+          <i data-lucide="moon" style="width:16px;height:16px;"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-wrap">
+    <!-- ==================== VIEW 1: GENERATOR SURAT ==================== -->
+    <section id="view-generator" class="view-panel active">
+      <!-- 5 Template Strip -->
+      <div class="card template-strip-card">
+        <div class="template-strip-header">
+          <div style="font-weight:700;font-size:14px;">Pilih Template Surat Resmi UPMS</div>
+          <div id="activeTemplateHint" class="field-hint" style="margin:0;">Kop Putih UPMS &bull; Penandatangan: Rektor</div>
+        </div>
+        <div class="template-grid" id="templateCards">
+          <button class="tpl-card active" data-tpl="DL" onclick="selectTemplate('DL')">
+            <span class="tpl-card-title">DL &mdash; Dinas Luar</span>
+            <span class="tpl-card-meta">Kop Putih &bull; B.9 &bull; Rektor</span>
+          </button>
+          <button class="tpl-card" data-tpl="PENELITIAN" onclick="selectTemplate('PENELITIAN')">
+            <span class="tpl-card-title">PENELITIAN</span>
+            <span class="tpl-card-meta">Kop Kuning &bull; LPPM UPMS</span>
+          </button>
+          <button class="tpl-card" data-tpl="PKM" onclick="selectTemplate('PKM')">
+            <span class="tpl-card-title">PKM &mdash; Pengabdian</span>
+            <span class="tpl-card-meta">Kop Kuning &bull; Tabel Tim LPPM</span>
+          </button>
+          <button class="tpl-card" data-tpl="SK_LPPM" onclick="selectTemplate('SK_LPPM')">
+            <span class="tpl-card-title">SK LPPM (Bonus)</span>
+            <span class="tpl-card-meta">Kop Kuning + Baris LPPM</span>
+          </button>
+          <button class="tpl-card" data-tpl="SPTJM" onclick="selectTemplate('SPTJM')">
+            <span class="tpl-card-title">SPTJM BKD</span>
+            <span class="tpl-card-meta">Kop Putih &bull; Tanpa Nomor</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Split Workbench -->
+      <div class="workbench">
+        <!-- Left Form Stack -->
+        <div class="form-stack">
+          <!-- Card 1: Pengaturan Surat & Nomor -->
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Pengaturan Surat &amp; Nomor</h2>
+              <span id="romanYearBadge" class="badge-pill badge-neutral mono">XII / 2026</span>
+            </div>
+
+            <div class="grid-2 field-group">
+              <div>
+                <label class="field-label" for="inputTanggalSurat">Tanggal Surat</label>
+                <input type="date" id="inputTanggalSurat" class="input mono" onchange="handleDateChange()" />
+              </div>
+              <div>
+                <label class="field-label">Otentikasi Dokumen</label>
+                <label class="checkbox-wrap">
+                  <input type="checkbox" id="inputIncludeSign" checked onchange="renderLivePreview()" />
+                  <span>Sertakan TTD &amp; Stempel</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="field-group" id="letterNumberWrap">
+              <label class="field-label" for="inputNomorSurat">Nomor Surat Otomatis (Acak Anti-Duplikat)</label>
+              <div class="input-row">
+                <input type="text" id="inputNomorSurat" class="input mono" oninput="renderLivePreview()" />
+                <button type="button" class="btn" onclick="regenerateRandomNumber()" title="Acak ulang nomor surat">
+                  <i data-lucide="dices" style="width:15px;height:15px;"></i>
+                  <span>Acak Ulang</span>
+                </button>
+              </div>
+              <div class="field-hint">Bulan Romawi &amp; tahun otomatis mengikuti tanggal surat / kalender berjalan.</div>
+            </div>
+          </div>
+
+          <!-- Card 2: Detail Form Dinamis Sesuai Template -->
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title" id="dynamicFormTitle">Detail ST Dinas Luar / Penunjang</h2>
+            </div>
+
+            <div id="dynamicFormBody"></div>
+
+            <div class="action-footer">
+              <div class="field-hint mono" style="margin:0;">
+                Folder: <strong id="targetFolderLabel">2026-2027_Ganjil/</strong>
+              </div>
+              <div class="action-btns">
+                <button type="button" class="btn" onclick="downloadCurrentDocx()" title="Unduh langsung format Word (.docx)">
+                  <i data-lucide="file-text" style="width:15px;height:15px;"></i>
+                  <span>DOCX</span>
+                </button>
+                <button type="button" class="btn" onclick="downloadCurrentPdf()" title="Unduh langsung format PDF">
+                  <i data-lucide="file-down" style="width:15px;height:15px;"></i>
+                  <span>PDF</span>
+                </button>
+                <button type="button" id="btnGenerateSave" class="btn btn-primary" onclick="handleGenerateAndSave()">
+                  <i data-lucide="cloud-upload" style="width:15px;height:15px;"></i>
+                  <span>Generate &amp; Simpan Arsip</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Sticky A4 Live Preview -->
+        <div class="preview-stage">
+          <div class="preview-bar">
+            <div class="preview-bar-title">
+              <i data-lucide="eye" style="width:16px;height:16px;color:var(--primary);"></i>
+              <span>Pratinjau Dokumen A4 (Real-Time)</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span id="previewKopBadge" class="badge-pill badge-neutral">Kop Putih UPMS</span>
+              <button type="button" class="btn btn-sm" onclick="window.print()" title="Cetak langsung ke PDF lewat dialog browser">
+                <i data-lucide="printer" style="width:14px;height:14px;"></i>
+                <span>Cetak</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="preview-scroll">
+            <div id="a4PreviewPaper" class="a4-paper"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: ARSIP & RIWAYAT ==================== -->
+    <section id="view-arsip" class="view-panel">
+      <!-- KPI Row -->
+      <div class="kpi-grid" id="kpiGrid">
+        <div class="kpi-card">
+          <div class="kpi-label">Total Surat Semester Ini</div>
+          <div class="kpi-val" id="kpiTotal">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">ST Dinas Luar (DL)</div>
+          <div class="kpi-val" id="kpiDL">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">ST Penelitian LPPM</div>
+          <div class="kpi-val" id="kpiPenelitian">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">ST PkM &amp; SK LPPM</div>
+          <div class="kpi-val" id="kpiPkm">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Status SPTJM BKD</div>
+          <div class="kpi-val" id="kpiSptjm" style="font-size:17px;padding-top:6px;">Belum Ada</div>
+        </div>
+      </div>
+
+      <!-- Smart AI Insight Panel -->
+      <div class="ai-panel">
+        <div class="ai-panel-head">
+          <div style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;">
+            <i data-lucide="sparkles" style="width:17px;height:17px;color:var(--secondary);"></i>
+            <span>Ringkasan Kelengkapan BKD (Smart Insight)</span>
+          </div>
+          <button type="button" id="btnRefreshAi" class="btn btn-sm" onclick="refreshSmartInsight(true)">
+            <i data-lucide="refresh-cw" style="width:13px;height:13px;"></i>
+            <span>Analisis Ulang</span>
+          </button>
+        </div>
+        <div id="aiInsightContent" class="ai-content">Memuat ringkasan kelengkapan dokumen BKD semester aktif...</div>
+      </div>
+
+      <!-- History Table Card -->
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Riwayat Surat &amp; Arsip Google Drive</h2>
+          <button type="button" class="btn btn-sm" onclick="syncFromBackend(true)">
+            <i data-lucide="refresh-cw" style="width:14px;height:14px;"></i>
+            <span>Sinkronkan Drive</span>
+          </button>
+        </div>
+
+        <div class="filter-bar">
+          <input type="search" id="searchHistory" class="input" style="max-width:300px;" placeholder="Cari nomor surat, judul, atau kegiatan..." oninput="renderHistoryTable()" />
+          <select id="filterJenis" class="select" style="width:auto;min-width:170px;" onchange="renderHistoryTable()">
+            <option value="ALL">Semua Jenis Surat</option>
+            <option value="DL">ST Dinas Luar (DL)</option>
+            <option value="PENELITIAN">ST Penelitian LPPM</option>
+            <option value="PKM">ST Pengabdian (PkM)</option>
+            <option value="SK_LPPM">SK Selesai LPPM</option>
+            <option value="SPTJM">SPTJM BKD</option>
+          </select>
+          <select id="filterPeriodeHistory" class="select" style="width:auto;min-width:190px;" onchange="renderHistoryTable()">
+            <option value="ACTIVE">Periode Aktif Saja</option>
+            <option value="ALL">Semua Tahun Semester</option>
+          </select>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Tanggal</th>
+                <th>Periode</th>
+                <th>Jenis</th>
+                <th>Nomor Surat</th>
+                <th>Ringkasan Kegiatan / Judul</th>
+                <th>Penandatangan</th>
+                <th>Arsip PDF / DOCX</th>
+              </tr>
+            </thead>
+            <tbody id="historyTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: MASTER PROFIL & DRIVE ==================== -->
+    <section id="view-profil" class="view-panel">
+      <div class="grid-2" style="align-items:start;">
+        <!-- Profil Dosen -->
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Master Profil Dosen (Auto-Fill ST &amp; SPTJM)</h2>
+          </div>
+          <div class="grid-2 field-group">
+            <div>
+              <label class="field-label">Nama Lengkap &amp; Gelar</label>
+              <input type="text" id="profNama" class="input" />
+            </div>
+            <div>
+              <label class="field-label">NIP (isi "-" jika tidak ada)</label>
+              <input type="text" id="profNip" class="input mono" />
+            </div>
+          </div>
+          <div class="grid-2 field-group">
+            <div>
+              <label class="field-label">NIDN</label>
+              <input type="text" id="profNidn" class="input mono" />
+            </div>
+            <div>
+              <label class="field-label">NUPTK</label>
+              <input type="text" id="profNuptk" class="input mono" />
+            </div>
+          </div>
+          <div class="grid-2 field-group">
+            <div>
+              <label class="field-label">Nomor Sertifikat Pendidik</label>
+              <input type="text" id="profSerdik" class="input mono" />
+            </div>
+            <div>
+              <label class="field-label">NPWP</label>
+              <input type="text" id="profNpwp" class="input mono" />
+            </div>
+          </div>
+          <div class="field-group">
+            <label class="field-label">Nomor Rekening / Nama</label>
+            <input type="text" id="profRekening" class="input mono" />
+          </div>
+          <div class="grid-2 field-group">
+            <div>
+              <label class="field-label">Jabatan Fungsional</label>
+              <input type="text" id="profJafung" class="input" />
+            </div>
+            <div>
+              <label class="field-label">TMT Jabatan Fungsional</label>
+              <input type="date" id="profTmtJafung" class="input mono" />
+            </div>
+          </div>
+          <div class="grid-2 field-group">
+            <div>
+              <label class="field-label">Pangkat / Golongan</label>
+              <input type="text" id="profPangkat" class="input" />
+            </div>
+            <div>
+              <label class="field-label">TMT Pangkat (Dasar Masa Kerja)</label>
+              <input type="date" id="profTmtPangkat" class="input mono" />
+            </div>
+          </div>
+          <div class="grid-2 field-group">
+            <div>
+              <label class="field-label">PTS Tempat Bekerja</label>
+              <input type="text" id="profPts" class="input" />
+            </div>
+            <div>
+              <label class="field-label">Nomor HP</label>
+              <input type="text" id="profHp" class="input mono" />
+            </div>
+          </div>
+          <div class="field-group">
+            <label class="field-label">Alamat Tempat Tinggal</label>
+            <textarea id="profAlamat" class="textarea" style="min-height:60px;"></textarea>
+          </div>
+          <div class="action-footer">
+            <span class="field-hint" style="margin:0;">Otomatis mengisi form SPTJM &amp; Surat Tugas.</span>
+            <button type="button" class="btn btn-primary" onclick="saveMasterProfile()">
+              <i data-lucide="save" style="width:15px;height:15px;"></i>
+              <span>Simpan Profil</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Master Pejabat & Konfigurasi GAS -->
+        <div class="form-stack">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Master Pejabat Penandatangan</h2>
+            </div>
+            <div class="field-group">
+              <label class="field-label">Nama Rektor UPMS</label>
+              <input type="text" id="pejRektorNama" class="input" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">NIP Rektor</label>
+              <input type="text" id="pejRektorNip" class="input mono" />
+            </div>
+            <div class="field-group" style="padding-top:8px;border-top:1px dashed var(--outline-variant);">
+              <label class="field-label">Nama Kepala Unit LPPM UPMS</label>
+              <input type="text" id="pejLppmNama" class="input" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">NIDN Kepala Unit LPPM</label>
+              <input type="text" id="pejLppmNidn" class="input mono" />
+            </div>
+            <div class="action-footer">
+              <span class="field-hint" style="margin:0;">Berlaku untuk seluruh surat baru.</span>
+              <button type="button" class="btn btn-primary" onclick="saveMasterPejabat()">
+                <i data-lucide="save" style="width:15px;height:15px;"></i>
+                <span>Simpan Pejabat</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Koneksi Backend GAS &amp; Aset Resmi</h2>
+            </div>
+            <div class="field-group">
+              <label class="field-label">URL Web App Google Apps Script (Opsional Override Lokal)</label>
+              <div class="input-row">
+                <input type="url" id="inputGasUrl" class="input mono" placeholder="https://script.google.com/macros/s/.../exec" />
+                <button type="button" class="btn btn-secondary" onclick="saveCustomGasUrl()">Hubungkan</button>
+              </div>
+              <div class="field-hint">Kosongkan untuk menjalankan <code>MOCK_MODE</code> secara lokal di browser.</div>
+            </div>
+            <div class="field-group">
+              <label class="field-label">Status Aset Visual Resmi (Tersemat Otomatis)</label>
+              <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px;background:var(--surface-low);border-radius:var(--radius-md);border:1px solid var(--outline-variant);">
+                <img id="thumbLogo" alt="Logo UPMS" style="height:44px;object-fit:contain;" />
+                <img id="thumbStempelRektor" alt="Stempel Rektor" style="height:44px;object-fit:contain;" />
+                <img id="thumbTtdRektor" alt="TTD Rektor" style="height:36px;object-fit:contain;" />
+                <img id="thumbLppm" alt="TTD Stempel LPPM" style="height:44px;object-fit:contain;" />
+              </div>
+              <div class="field-hint">Logo UPMS, Stempel &amp; TTD Rektor, serta TTD &amp; Stempel Kepala LPPM sudah tertanam dari 4 file contoh Anda.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal Tambah Periode -->
+  <div id="periodModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="periodModalTitle">
+    <div class="modal-box">
+      <div class="card-header" style="margin-bottom:14px;">
+        <h3 id="periodModalTitle" class="card-title">Tambah Tahun Akademik / Semester</h3>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="closePeriodModal()">✕</button>
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="newTahunAkademik">Tahun Akademik (contoh: 2027/2028)</label>
+        <input type="text" id="newTahunAkademik" class="input mono" placeholder="2027/2028" />
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="newSemester">Semester</label>
+        <select id="newSemester" class="select">
+          <option value="Ganjil">Ganjil</option>
+          <option value="Genap">Genap</option>
+        </select>
+      </div>
+      <div class="action-footer">
+        <button type="button" class="btn" onclick="closePeriodModal()">Batal</button>
+        <button type="button" class="btn btn-primary" onclick="handleAddPeriod()">Buat Periode &amp; Folder Drive</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
