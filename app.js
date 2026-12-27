@@ -1299,32 +1299,44 @@ async function buildGenuineDocxBlob(tpl, data) {
     children: Array.isArray(runs) ? runs : [tr(runs, opts)]
   });
 
-  const kvTable = (rows, col1W = 2800, indentLeft = 0) => new D.Table({
-    width: { size: 100, type: D.WidthType.PERCENTAGE },
-    indent: indentLeft ? { size: indentLeft, type: D.WidthType.DXA } : undefined,
-    borders: { top: NONE_BDR, bottom: NONE_BDR, left: NONE_BDR, right: NONE_BDR, insideHorizontal: NONE_BDR, insideVertical: NONE_BDR },
-    rows: rows.map(([k, v, boldVal]) => new D.TableRow({
-      children: [
-        new D.TableCell({
-          width: { size: col1W, type: D.WidthType.DXA },
-          borders: ALL_NONE,
-          margins: { top: 15, bottom: 15, left: 0, right: 60 },
-          children: [p([tr(k)], { after: 10 })]
-        }),
-        new D.TableCell({
-          width: { size: 260, type: D.WidthType.DXA },
-          borders: ALL_NONE,
-          margins: { top: 15, bottom: 15, left: 0, right: 40 },
-          children: [p([tr(":")], { after: 10, align: D.AlignmentType.CENTER })]
-        }),
-        new D.TableCell({
-          borders: ALL_NONE,
-          margins: { top: 15, bottom: 15, left: 0, right: 0 },
-          children: [p(Array.isArray(v) ? v : [tr(v, { bold: !!boldVal })], { after: 10, align: D.AlignmentType.JUSTIFIED })]
-        })
-      ]
-    }))
-  });
+  const TOTAL_W = 10226; // A4 (11906) - 2 * margin (840)
+  const kvTable = (rows, col1W = 2200, indentLeft = 0) => {
+    const col2W = 260;
+    const col3W = Math.max(4000, TOTAL_W - indentLeft - col1W - col2W);
+    return new D.Table({
+      width: { size: TOTAL_W - indentLeft, type: D.WidthType.DXA },
+      layout: D.TableLayoutType.FIXED,
+      columnWidths: [col1W, col2W, col3W],
+      indent: indentLeft ? { size: indentLeft, type: D.WidthType.DXA } : undefined,
+      borders: { top: NONE_BDR, bottom: NONE_BDR, left: NONE_BDR, right: NONE_BDR, insideHorizontal: NONE_BDR, insideVertical: NONE_BDR },
+      rows: rows.map(([k, v, boldVal]) => {
+        const valText = Array.isArray(v) ? "" : String(v ?? "");
+        const useJustify = valText.length > 65;
+        return new D.TableRow({
+          children: [
+            new D.TableCell({
+              width: { size: col1W, type: D.WidthType.DXA },
+              borders: ALL_NONE,
+              margins: { top: 15, bottom: 15, left: 0, right: 40 },
+              children: [p([tr(k)], { after: 10, align: D.AlignmentType.LEFT })]
+            }),
+            new D.TableCell({
+              width: { size: col2W, type: D.WidthType.DXA },
+              borders: ALL_NONE,
+              margins: { top: 15, bottom: 15, left: 0, right: 20 },
+              children: [p([tr(":")], { after: 10, align: D.AlignmentType.CENTER })]
+            }),
+            new D.TableCell({
+              width: { size: col3W, type: D.WidthType.DXA },
+              borders: ALL_NONE,
+              margins: { top: 15, bottom: 15, left: 0, right: 0 },
+              children: [p(Array.isArray(v) ? v : [tr(v, { bold: !!boldVal })], { after: 10, align: useJustify ? D.AlignmentType.JUSTIFIED : D.AlignmentType.LEFT })]
+            })
+          ]
+        });
+      })
+    });
+  };
 
   // 1. Kop Surat UPMS Resmi (Putih / Kuning #FFFF66)
   const kopFill = isYellow ? "FFFF66" : "FFFFFF";
@@ -1342,7 +1354,9 @@ async function buildGenuineDocxBlob(tpl, data) {
   });
 
   const fakTable = new D.Table({
-    width: { size: 100, type: D.WidthType.PERCENTAGE },
+    width: { size: 8650, type: D.WidthType.DXA },
+    layout: D.TableLayoutType.FIXED,
+    columnWidths: [3750, 2750, 2150],
     borders: { top: NONE_BDR, bottom: NONE_BDR, left: NONE_BDR, right: NONE_BDR, insideHorizontal: NONE_BDR, insideVertical: NONE_BDR },
     rows: [new D.TableRow({
       children: [
@@ -1394,12 +1408,14 @@ async function buildGenuineDocxBlob(tpl, data) {
   );
 
   const kopTable = new D.Table({
-    width: { size: 100, type: D.WidthType.PERCENTAGE },
+    width: { size: TOTAL_W, type: D.WidthType.DXA },
+    layout: D.TableLayoutType.FIXED,
+    columnWidths: [1450, TOTAL_W - 1450],
     borders: { top: NONE_BDR, left: NONE_BDR, right: NONE_BDR, bottom: { style: D.BorderStyle.SINGLE, size: 20, color: "111111" }, insideHorizontal: NONE_BDR, insideVertical: NONE_BDR },
     rows: [new D.TableRow({
       children: [
         new D.TableCell({
-          width: { size: 1500, type: D.WidthType.DXA },
+          width: { size: 1450, type: D.WidthType.DXA },
           verticalAlign: D.VerticalAlign.CENTER,
           borders: kopBottomBdr,
           shading,
@@ -1728,14 +1744,14 @@ async function renderPdfViaVisibleOverlay(tpl, data, mode = "save") {
 
   // Overlay terlihat singkat di viewport (top:0, left:0) agar html2canvas TIDAK pernah blank/terpotong
   const overlay = document.createElement("div");
-  overlay.style.cssText = "position:fixed;inset:0;background:rgba(28,28,25,0.72);z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;overflow:auto;padding:0;margin:0;";
+  overlay.style.cssText = "position:fixed;inset:0;background:rgba(28,28,25,0.72);z-index:99999;display:block;overflow:auto;padding:0;margin:0;";
 
   const banner = document.createElement("div");
   banner.style.cssText = "position:fixed;top:16px;right:20px;z-index:100000;background:#1C1C19;color:#FCF9F4;padding:10px 16px;border-radius:10px;font-family:Manrope,sans-serif;font-size:13px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,0.35);";
   banner.textContent = "Merender PDF presisi 1 halaman A4...";
 
   const stage = document.createElement("div");
-  stage.style.cssText = "width:794px;background:#FFFFFF;margin:0;padding:0;box-shadow:none;position:relative;";
+  stage.style.cssText = "position:absolute;left:0;top:0;width:794px;background:#FFFFFF;margin:0;padding:0;box-shadow:none;";
 
   const paper = document.createElement("div");
   paper.className = "a4-paper";
@@ -1772,6 +1788,9 @@ async function renderPdfViaVisibleOverlay(tpl, data, mode = "save") {
       backgroundColor: "#FFFFFF",
       scrollX: 0,
       scrollY: 0,
+      x: 0,
+      y: 0,
+      width: 794,
       windowWidth: 794
     },
     jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
