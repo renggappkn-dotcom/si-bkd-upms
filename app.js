@@ -1738,45 +1738,24 @@ function triggerBlobDownload(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 2500);
 }
 
-/* ---------- Generator PDF Presisi 1 Halaman A4 (Anti Blank Page) ---------- */
+/* ---------- Generator PDF Presisi 1 Halaman A4 (Zero Scroll Offset & Zero Blank) ---------- */
 async function renderPdfViaVisibleOverlay(tpl, data, mode = "save") {
   const filename = `${buildFileBaseName(tpl, data)}.pdf`;
 
-  // Overlay terlihat singkat di viewport (top:0, left:0) agar html2canvas TIDAK pernah blank/terpotong
-  const overlay = document.createElement("div");
-  overlay.style.cssText = "position:fixed;inset:0;background:rgba(28,28,25,0.72);z-index:99999;display:block;overflow:auto;padding:0;margin:0;";
-
-  const banner = document.createElement("div");
-  banner.style.cssText = "position:fixed;top:16px;right:20px;z-index:100000;background:#1C1C19;color:#FCF9F4;padding:10px 16px;border-radius:10px;font-family:Manrope,sans-serif;font-size:13px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,0.35);";
-  banner.textContent = "Merender PDF presisi 1 halaman A4...";
-
-  const stage = document.createElement("div");
-  stage.style.cssText = "position:absolute;left:0;top:0;width:794px;background:#FFFFFF;margin:0;padding:0;box-shadow:none;";
+  // Simpan posisi guliran lalu nol-kan sementara agar html2pdf menangkap tepat dari (0, 0) tanpa ruang kosong atas & tanpa potongan kiri
+  const savedScrollX = window.scrollX || 0;
+  const savedScrollY = window.scrollY || 0;
+  window.scrollTo(0, 0);
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 
   const paper = document.createElement("div");
   paper.className = "a4-paper";
   paper.style.cssText = "width:794px;min-height:auto;height:auto;max-width:794px;box-shadow:none;border-radius:0;margin:0;padding:0;background:#FFFFFF;color:#111111;";
   paper.innerHTML = buildDocumentHtml(tpl, data);
 
-  stage.appendChild(paper);
-  overlay.appendChild(stage);
-  overlay.appendChild(banner);
-  document.body.appendChild(overlay);
-
-  // Tunggu semua gambar base64 selesai decode + layout stabil
+  // Pastikan seluruh gambar base64 sudah siap sebelum dirender
   const imgs = Array.from(paper.querySelectorAll("img"));
   await Promise.all(imgs.map(img => img.decode ? img.decode().catch(() => {}) : Promise.resolve()));
-  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-
-  const maxA4H = 1110;
-  const measuredH = paper.scrollHeight;
-  if (measuredH > maxA4H) {
-    const scale = maxA4H / measuredH;
-    paper.style.transformOrigin = "top center";
-    paper.style.transform = `scale(${scale.toFixed(4)})`;
-    stage.style.height = `${maxA4H}px`;
-    stage.style.overflow = "hidden";
-  }
 
   const opt = {
     margin: 0,
@@ -1787,18 +1766,14 @@ async function renderPdfViaVisibleOverlay(tpl, data, mode = "save") {
       useCORS: true,
       backgroundColor: "#FFFFFF",
       scrollX: 0,
-      scrollY: 0,
-      x: 0,
-      y: 0,
-      width: 794,
-      windowWidth: 794
+      scrollY: 0
     },
     jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
     pagebreak: { mode: ["avoid-all"] }
   };
 
   try {
-    const worker = window.html2pdf().set(opt).from(stage);
+    const worker = window.html2pdf().set(opt).from(paper);
     if (mode === "base64") {
       const dataUri = await worker.outputPdf("datauristring");
       return String(dataUri || "").split(",")[1] || "";
@@ -1806,7 +1781,7 @@ async function renderPdfViaVisibleOverlay(tpl, data, mode = "save") {
     await worker.save();
     return true;
   } finally {
-    overlay.remove();
+    window.scrollTo(savedScrollX, savedScrollY);
   }
 }
 
