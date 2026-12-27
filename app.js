@@ -232,6 +232,8 @@ function createDefaultFormState() {
     // SPTJM
     sptjm_lkd: "",
     sptjm_kontrak: "",
+    sptjm_mk_basis: "pangkat", // "pangkat" (1 April 2023) | "jafung" (1 Januari 2023)
+    sptjm_mk_manual: false,
     sptjm_masa_kerja: ""
   };
 }
@@ -484,12 +486,31 @@ function handlePeriodChange(periodId) {
   showToast(`Periode aktif diganti ke ${periodId.replace("_", " ")}`, "info");
 }
 
+function getActiveTmtForMasaKerja() {
+  return formState.sptjm_mk_basis === "jafung"
+    ? (appState.profile.tmt_jafung || "2023-01-01")
+    : (appState.profile.tmt_pangkat || "2023-04-01");
+}
+
+function recalcSptjmMasaKerja() {
+  if (formState.sptjm_mk_manual) return;
+  const tmt = getActiveTmtForMasaKerja();
+  formState.sptjm_masa_kerja = calcMasaKerja(tmt, formState.tanggal_surat);
+  const mkEl = document.getElementById("fSptjmMasaKerja");
+  if (mkEl) mkEl.value = formState.sptjm_masa_kerja;
+  const hintEl = document.getElementById("fSptjmMkHint");
+  if (hintEl) {
+    const labelBasis = formState.sptjm_mk_basis === "jafung" ? "TMT Jabatan Fungsional" : "TMT Pangkat/Golongan";
+    hintEl.textContent = `Otomatis dari ${labelBasis} (${formatDateId(tmt)}) s.d. Tanggal Surat (${formatDateId(formState.tanggal_surat)}).`;
+  }
+}
+
 function initSptjmDefaults() {
   const active = appState.periods.find(p => p.id_periode === appState.activePeriodId) || appState.periods[0];
   const pair = computeSptjmSemesters(active);
   formState.sptjm_lkd = pair.lkd;
   formState.sptjm_kontrak = pair.kontrak;
-  formState.sptjm_masa_kerja = calcMasaKerja(appState.profile.tmt_pangkat, formState.tanggal_surat);
+  recalcSptjmMasaKerja();
 }
 
 function handleDateChange() {
@@ -502,9 +523,7 @@ function handleDateChange() {
     formState.nomor_surat = buildFormattedNumber(activeTemplate, formState.kode_acak, iso);
     document.getElementById("inputNomorSurat").value = formState.nomor_surat;
   } else {
-    formState.sptjm_masa_kerja = calcMasaKerja(appState.profile.tmt_pangkat, iso);
-    const mk = document.getElementById("fSptjmMasaKerja");
-    if (mk) mk.value = formState.sptjm_masa_kerja;
+    recalcSptjmMasaKerja();
   }
   renderLivePreview();
 }
@@ -773,9 +792,14 @@ function renderDynamicForm() {
   }
 
   // SPTJM
+  recalcSptjmMasaKerja();
+  const activeTmt = getActiveTmtForMasaKerja();
+  const labelBasis = formState.sptjm_mk_basis === "jafung" ? "TMT Jabatan Fungsional" : "TMT Pangkat/Golongan";
   body.innerHTML = `
     <div class="field-group" style="padding:10px 12px;background:var(--surface-low);border-radius:var(--radius-md);border:1px solid var(--outline-variant);font-size:12.5px;">
-      Data identitas lengkap (NIDN, No. Serdik, NPWP, Rekening, Pangkat, Alamat, HP) ditarik otomatis dari <strong>Master Profil &amp; Drive</strong>.
+      <strong>Referensi TMT Aktif (Master Profil):</strong><br/>
+      &bull; Jabatan Fungsional: <strong>${escapeHtml(appState.profile.jafung)}</strong> (TMT: <span class="mono">${escapeHtml(formatDateId(appState.profile.tmt_jafung))}</span>)<br/>
+      &bull; Pangkat/Golongan: <strong>${escapeHtml(appState.profile.pangkat)}</strong> (TMT: <span class="mono">${escapeHtml(formatDateId(appState.profile.tmt_pangkat))}</span>)
     </div>
     <div class="field-group">
       <label class="field-label">Semester Laporan Kinerja Dosen (Poin 2 — Sejak)</label>
@@ -786,8 +810,22 @@ function renderDynamicForm() {
       <input type="text" class="input" value="${escapeHtml(formState.sptjm_kontrak)}" oninput="formState.sptjm_kontrak=this.value;renderLivePreview()" />
     </div>
     <div class="field-group">
-      <label class="field-label">Masa Kerja (Dihitung Otomatis dari TMT Pangkat)</label>
-      <input type="text" id="fSptjmMasaKerja" class="input" value="${escapeHtml(formState.sptjm_masa_kerja)}" oninput="formState.sptjm_masa_kerja=this.value;renderLivePreview()" />
+      <label class="field-label">Dasar Hitung Otomatis Masa Kerja</label>
+      <select class="select" onchange="formState.sptjm_mk_basis=this.value;formState.sptjm_mk_manual=false;recalcSptjmMasaKerja();renderDynamicForm();renderLivePreview()">
+        <option value="pangkat" ${formState.sptjm_mk_basis === "pangkat" ? "selected" : ""}>TMT Pangkat/Golongan (${escapeHtml(formatDateId(appState.profile.tmt_pangkat))}) — Rekomendasi</option>
+        <option value="jafung" ${formState.sptjm_mk_basis === "jafung" ? "selected" : ""}>TMT Jabatan Fungsional (${escapeHtml(formatDateId(appState.profile.tmt_jafung))})</option>
+      </select>
+    </div>
+    <div class="field-group">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+        <label class="field-label" style="margin:0;">Masa Kerja <span class="badge-pill badge-teal" style="margin-left:6px;">${formState.sptjm_mk_manual ? "Manual" : "Otomatis"}</span></label>
+        <label style="font-size:11.5px;color:var(--text-secondary);cursor:pointer;display:flex;align-items:center;gap:5px;">
+          <input type="checkbox" ${formState.sptjm_mk_manual ? "checked" : ""} onchange="formState.sptjm_mk_manual=this.checked;if(!this.checked)recalcSptjmMasaKerja();renderDynamicForm();renderLivePreview()" />
+          <span>Edit manual</span>
+        </label>
+      </div>
+      <input type="text" id="fSptjmMasaKerja" class="input mono" ${formState.sptjm_mk_manual ? "" : "readonly"} value="${escapeHtml(formState.sptjm_masa_kerja)}" oninput="formState.sptjm_masa_kerja=this.value;renderLivePreview()" />
+      <div id="fSptjmMkHint" class="field-hint">Otomatis dari ${escapeHtml(labelBasis)} (${escapeHtml(formatDateId(activeTmt))}) s.d. Tanggal Surat (${escapeHtml(formatDateId(formState.tanggal_surat))}).</div>
     </div>
   `;
 }
