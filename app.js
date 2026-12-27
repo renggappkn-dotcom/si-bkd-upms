@@ -160,8 +160,8 @@ function loadFromCache() {
       return {
         periods: parsed.periods?.length ? parsed.periods : DEFAULT_STATE.periods,
         activePeriodId: parsed.activePeriodId || DEFAULT_STATE.activePeriodId,
-        profile: { ...DEFAULT_STATE.profile, ...(parsed.profile || {}) },
-        pejabat: { ...DEFAULT_STATE.pejabat, ...(parsed.pejabat || {}) },
+        profile: normalizeProfileData(parsed.profile),
+        pejabat: normalizePejabatData(parsed.pejabat),
         history: Array.isArray(parsed.history) ? parsed.history : DEFAULT_STATE.history
       };
     }
@@ -243,10 +243,40 @@ function addDaysIso(iso, days) {
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
 }
 
+function normalizeIsoDate(val) {
+  if (!val) return "";
+  const s = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const dt = new Date(s);
+  if (!isNaN(dt.getTime())) {
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, "0");
+    const d = String(dt.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+  return s;
+}
+
+function normalizeProfileData(p) {
+  const out = { ...DEFAULT_STATE.profile, ...(p || {}) };
+  if (out.nidn && /^\d{9}$/.test(String(out.nidn).trim())) out.nidn = "0" + String(out.nidn).trim();
+  if (out.hp && /^8\d{8,12}$/.test(String(out.hp).trim())) out.hp = "0" + String(out.hp).trim();
+  out.tmt_jafung = normalizeIsoDate(out.tmt_jafung) || "2023-01-01";
+  out.tmt_pangkat = normalizeIsoDate(out.tmt_pangkat) || "2023-04-01";
+  return out;
+}
+
+function normalizePejabatData(pj) {
+  const out = { ...DEFAULT_STATE.pejabat, ...(pj || {}) };
+  if (out.lppm_nidn && /^\d{9}$/.test(String(out.lppm_nidn).trim())) out.lppm_nidn = "0" + String(out.lppm_nidn).trim();
+  return out;
+}
+
 function formatDateId(iso) {
   if (!iso) return "-";
-  const [y, m, d] = iso.split("-").map(Number);
-  if (!y || !m || !d) return iso;
+  const clean = normalizeIsoDate(iso);
+  const [y, m, d] = clean.split("-").map(Number);
+  if (!y || !m || !d) return clean;
   return `${d} ${BULAN_ID[m - 1]} ${y}`;
 }
 
@@ -291,9 +321,12 @@ function calcDaysDiff(startIso, endIso) {
 }
 
 function calcMasaKerja(tmtIso, refIso) {
-  if (!tmtIso || !refIso) return "3 Tahun 5 Bulan";
-  const start = new Date(tmtIso + "T00:00:00");
-  const end = new Date(refIso + "T00:00:00");
+  const sClean = normalizeIsoDate(tmtIso);
+  const eClean = normalizeIsoDate(refIso);
+  if (!sClean || !eClean) return "3 Tahun 5 Bulan";
+  const start = new Date(sClean + "T00:00:00");
+  const end = new Date(eClean + "T00:00:00");
+  if (isNaN(start.getTime()) || isNaN(end.getTime())) return "3 Tahun 5 Bulan";
   let months = (end.getFullYear() - start.getFullYear()) * 12 + (end.getMonth() - start.getMonth());
   if (end.getDate() < start.getDate()) months -= 1;
   if (months < 0) months = 0;
@@ -824,7 +857,9 @@ function buildKopHtml(variant) {
   const isYellow = variant === "LPPM" || variant === "SK_LPPM";
   const isSk = variant === "SK_LPPM";
   const isSptjm = variant === "SPTJM";
-  const kopClass = isYellow ? "kop-kuning" : "kop-putih";
+  const bg = isYellow ? "#FFFF66" : "#FFFFFF";
+  const pad = isSptjm ? "8px 20px 6px" : "12px 24px 8px";
+  const logoSz = isSptjm ? 66 : 74;
 
   const addrLine = isSptjm
     ? `Kampus : JL. Abdul Rahman Saleh Nomor 21 Nganjuk 64412 &nbsp;&nbsp; 08113504417<br/>E-mail : humas@upms.ac.id`
@@ -833,40 +868,43 @@ function buildKopHtml(variant) {
       : `Kampus : JL. Abdul Rahman Saleh Nomor 21 &nbsp; (0358) 321447-330650 &nbsp; (0358) 321447 Nganjuk 64412<br/>E-mail : universitaspgrimpusindok@gmail.com`;
 
   return `
-    <div class="doc-kop ${kopClass}">
-      <div class="doc-kop-grid">
-        <img src="${OFFICIAL_ASSETS.logo_upms}" alt="Logo UPMS" class="doc-kop-logo" />
-        <div>
-          ${isSk ? `<div class="doc-kop-lppm-top">LEMBAGA PENELITIAN DAN PENGABDIAN PADA MASYARAKAT</div>` : ""}
-          <div class="doc-kop-univ">UNIVERSITAS PGRI MPU SINDOK<br/>(UPMS)</div>
-          <div class="doc-kop-fakultas">
-            <div>
-              <b>FAKULTAS KEGURUAN DAN ILMU PENDIDIKAN</b>
-              1. Pendidikan Pancasila dan Kewarganegaraan (S-1)<br/>
-              2. Pendidikan Ekonomi (S-1)<br/>
-              3. Pendidikan Matematika (S-1)<br/>
-              4. Pendidikan Bahasa Inggris (S-1)<br/>
-              5. Pendidikan IPA (S-1)
-            </div>
-            <div>
-              <b>FAKULTAS EKONOMI DAN BISNIS</b>
-              1. Manajemen (S-1)<br/>
-              2. Akuntansi (S-1)<br/>
-              3. Bisnis Digital (S-1)<br/>
-              <b style="margin-top:3px;">FAKULTAS PERTANIAN</b>
-              Agribisnis (S1)
-            </div>
-            <div>
-              <b>FAKULTAS HUKUM</b>
-              Hukum (S-1)<br/>
-              <b style="margin-top:14px;">FAKULTAS TEKNIK</b>
-              1. Teknologi Informasi (S-1)<br/>
-              2. Teknik Industri (S-1)
-            </div>
-          </div>
-          <div class="doc-kop-addr">${addrLine}</div>
-        </div>
-      </div>
+    <div class="doc-kop ${isYellow ? "kop-kuning" : "kop-putih"}" style="background:${bg};padding:${pad};border-bottom:3px solid #111111;">
+      <table style="width:100%;border-collapse:collapse;border:none;">
+        <tr>
+          <td style="width:${logoSz + 10}px;vertical-align:middle;padding:0 10px 0 0;border:none;">
+            <img src="${OFFICIAL_ASSETS.logo_upms}" alt="Logo UPMS" style="width:${logoSz}px;height:${logoSz}px;object-fit:contain;display:block;" />
+          </td>
+          <td style="vertical-align:middle;padding:0;border:none;">
+            ${isSk ? `<div style="text-align:center;font-size:11.5px;font-weight:700;line-height:1.2;">LEMBAGA PENELITIAN DAN PENGABDIAN PADA MASYARAKAT</div>` : ""}
+            <div style="text-align:center;font-size:${isSptjm ? "15px" : "16px"};font-weight:700;line-height:1.15;margin-bottom:3px;">UNIVERSITAS PGRI MPU SINDOK<br/>(UPMS)</div>
+            <table style="width:100%;border-collapse:collapse;font-family:Arial,Helvetica,sans-serif;font-size:${isSptjm ? "7.6px" : "8px"};line-height:1.22;margin-bottom:3px;">
+              <tr>
+                <td style="width:43%;vertical-align:top;padding:0 4px 0 0;border:none;">
+                  <b>FAKULTAS KEGURUAN DAN ILMU PENDIDIKAN</b><br/>
+                  1. Pendidikan Pancasila dan Kewarganegaraan (S-1)<br/>
+                  2. Pendidikan Ekonomi (S-1)<br/>
+                  3. Pendidikan Matematika (S-1)<br/>
+                  4. Pendidikan Bahasa Inggris (S-1)<br/>
+                  5. Pendidikan IPA (S-1)
+                </td>
+                <td style="width:31%;vertical-align:top;padding:0 4px;border:none;">
+                  <b>FAKULTAS EKONOMI DAN BISNIS</b><br/>
+                  1. Manajemen (S-1)<br/>
+                  2. Akuntansi (S-1)<br/>
+                  3. Bisnis Digital (S-1)<br/>
+                  <div style="margin-top:3px;"><b>FAKULTAS PERTANIAN</b><br/>Agribisnis (S1)</div>
+                </td>
+                <td style="width:26%;vertical-align:top;padding:0;border:none;">
+                  <b>FAKULTAS HUKUM</b><br/>
+                  Hukum (S-1)<br/>
+                  <div style="margin-top:10px;"><b>FAKULTAS TEKNIK</b><br/>1. Teknologi Informasi (S-1)<br/>2. Teknik Industri (S-1)</div>
+                </td>
+              </tr>
+            </table>
+            <div style="text-align:center;font-size:${isSptjm ? "9px" : "9.5px"};line-height:1.25;">${addrLine}</div>
+          </td>
+        </tr>
+      </table>
     </div>
   `;
 }
@@ -1072,63 +1110,65 @@ function buildDocumentHtml(tpl, data) {
     `;
   }
 
-  // SPTJM
+  // SPTJM (Presisi 1 Halaman Penuh A4)
   return `
     ${buildKopHtml("SPTJM")}
-    <div class="doc-body" style="padding-top:14px;font-size:11.6px;line-height:1.42;">
-      <div class="doc-heading" style="margin-bottom:12px;">
-        <div class="doc-heading-title tight">SURAT PERNYATAAN TANGGUNG JAWAB MUTLAK</div>
+    <div class="doc-body" style="padding:10px 40px 14px;font-size:10.6px;line-height:1.33;">
+      <div class="doc-heading" style="margin-bottom:8px;">
+        <div class="doc-heading-title tight" style="font-size:13px;">SURAT PERNYATAAN TANGGUNG JAWAB MUTLAK</div>
       </div>
-      <p class="doc-p" style="margin-bottom:6px;">Yang bertanda tangan di bawah ini :</p>
-      <table class="doc-kv" style="margin-bottom:8px;">
-        <tr><td class="k">Nama</td><td class="c">:</td><td><strong>${escapeHtml(prof.nama.toUpperCase())}</strong></td></tr>
-        <tr><td class="k">NIP</td><td class="c">:</td><td>${escapeHtml(prof.nip)}</td></tr>
-        <tr><td class="k">NIDN</td><td class="c">:</td><td>${escapeHtml(prof.nidn)}</td></tr>
-        <tr><td class="k">Nomor Sertifikat Pendidik</td><td class="c">:</td><td>${escapeHtml(prof.serdik)}</td></tr>
-        <tr><td class="k">NPWP</td><td class="c">:</td><td>${escapeHtml(prof.npwp)}</td></tr>
-        <tr><td class="k">Nomor Rekening / Nama</td><td class="c">:</td><td>${escapeHtml(prof.rekening)}</td></tr>
-        <tr><td class="k">Jabatan Fungsional</td><td class="c">:</td><td>${escapeHtml(prof.jafung)} &nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Tmt. : ${escapeHtml(formatDateId(prof.tmt_jafung))}</td></tr>
-        <tr><td class="k">Pangkat/Golongan</td><td class="c">:</td><td>${escapeHtml(prof.pangkat)} &nbsp;&nbsp;&nbsp; Tmt. : ${escapeHtml(formatDateId(prof.tmt_pangkat))}</td></tr>
-        <tr><td class="k">Masa Kerja</td><td class="c">:</td><td>${escapeHtml(data.sptjm_masa_kerja)}</td></tr>
-        <tr><td class="k">PTS Tempat Bekerja</td><td class="c">:</td><td>${escapeHtml(prof.pts)}</td></tr>
-        <tr><td class="k">Alamat Tempat Tinggal</td><td class="c">:</td><td>${escapeHtml(prof.alamat)}</td></tr>
-        <tr><td class="k">Nomor HP</td><td class="c">:</td><td>${escapeHtml(prof.hp)}</td></tr>
+      <p class="doc-p" style="margin:0 0 4px;">Yang bertanda tangan di bawah ini :</p>
+      <table class="doc-kv" style="margin:0 0 6px;width:100%;border-collapse:collapse;">
+        <tr><td class="k" style="width:155px;padding:1px 2px;">Nama</td><td class="c" style="width:12px;padding:1px 2px;">:</td><td style="padding:1px 2px;"><strong>${escapeHtml(prof.nama.toUpperCase())}</strong></td></tr>
+        <tr><td class="k" style="padding:1px 2px;">NIP</td><td class="c" style="padding:1px 2px;">:</td><td style="padding:1px 2px;">${escapeHtml(prof.nip)}</td></tr>
+        <tr><td class="k" style="padding:1px 2px;">NIDN</td><td class="c" style="padding:1px 2px;">:</td><td style="padding:1px 2px;">${escapeHtml(prof.nidn)}</td></tr>
+        <tr><td class="k" style="padding:1px 2px;">Nomor Sertifikat Pendidik</td><td class="c" style="padding:1px 2px;">:</td><td style="padding:1px 2px;">${escapeHtml(prof.serdik)}</td></tr>
+        <tr><td class="k" style="padding:1px 2px;">NPWP</td><td class="c" style="padding:1px 2px;">:</td><td style="padding:1px 2px;">${escapeHtml(prof.npwp)}</td></tr>
+        <tr><td class="k" style="padding:1px 2px;">Nomor Rekening / Nama</td><td class="c" style="padding:1px 2px;">:</td><td style="padding:1px 2px;">${escapeHtml(prof.rekening)}</td></tr>
+        <tr><td class="k" style="padding:1px 2px;">Jabatan Fungsional</td><td class="c" style="padding:1px 2px;">:</td><td style="padding:1px 2px;">${escapeHtml(prof.jafung)} &nbsp;&nbsp;&nbsp;&nbsp; Tmt. : ${escapeHtml(formatDateId(prof.tmt_jafung))}</td></tr>
+        <tr><td class="k" style="padding:1px 2px;">Pangkat/Golongan</td><td class="c" style="padding:1px 2px;">:</td><td style="padding:1px 2px;">${escapeHtml(prof.pangkat)} &nbsp;&nbsp; Tmt. : ${escapeHtml(formatDateId(prof.tmt_pangkat))}</td></tr>
+        <tr><td class="k" style="padding:1px 2px;">Masa Kerja</td><td class="c" style="padding:1px 2px;">:</td><td style="padding:1px 2px;">${escapeHtml(data.sptjm_masa_kerja)}</td></tr>
+        <tr><td class="k" style="padding:1px 2px;">PTS Tempat Bekerja</td><td class="c" style="padding:1px 2px;">:</td><td style="padding:1px 2px;">${escapeHtml(prof.pts)}</td></tr>
+        <tr><td class="k" style="padding:1px 2px;">Alamat Tempat Tinggal</td><td class="c" style="padding:1px 2px;">:</td><td style="padding:1px 2px;">${escapeHtml(prof.alamat)}</td></tr>
+        <tr><td class="k" style="padding:1px 2px;">Nomor HP</td><td class="c" style="padding:1px 2px;">:</td><td style="padding:1px 2px;">${escapeHtml(prof.hp)}</td></tr>
       </table>
-      <p class="doc-p" style="margin-bottom:4px;">dengan ini menyatakan bahwa :</p>
-      <ol class="doc-ol">
-        <li>Saya sampai dengan tertanggal Surat Pernyataan Tanggung Jawab Mutlak ini TIDAK SEDANG Tugas Belajar dan TIDAK SEDANG terikat BPPS/BPPDN/BPPLN/BUDI-DN/BUDI-LN;</li>
-        <li>Saya aktif penuh waktu melaksanakan Tri Dharma Perguruan Tinggi sejak <strong style="text-decoration:underline;">${escapeHtml(data.sptjm_lkd)}***)</strong> dan sanggup aktif melaksanakan Tri Dharma Perguruan Tinggi <strong style="text-decoration:underline;">${escapeHtml(data.sptjm_kontrak)} ***)</strong>;</li>
-        <li>Saya tidak terikat sebagai pegawai tetap pada Institusi / Lembaga lain;</li>
-        <li>Saya bersedia tunjangan profesi dan tunjangan kehormatan saya dihentikan, apabila terjadi hal-hal yang menyebabkan dihentikannya / dibatalkannya tunjangan profesi dan tunjangan kehormatan sebagaimana yang diatur oleh peraturan perundang-undangan yang berlaku;</li>
-        <li>Seluruh data dan informasi yang tercantum pada surat pernyataan tanggung jawab mutlak ini dan berkas Laporan Kinerja Dosen yang saya sertakan adalah benar dan sesuai dengan aslinya.</li>
-        <li>Apabila ternyata di kemudian hari terbukti terdapat kelebihan atas pembayaran tunjangan profesi dan tunjangan kehormatan yang saya terima, saya bersedia mengembalikan kelebihan tersebut ke Kas Negara;</li>
-        <li>Apabila ternyata di kemudian hari terbukti bahwa pernyataan ini tidak benar dan mengakibatkan kerugian Negara maka saya bersedia mengembalikan seluruh tunjangan profesi dan tunjangan kehormatan yang telah saya terima dan menerima sanksi sesuai peraturan perundang-undangan yang berlaku dan tuntutan hukum lainnya.</li>
+      <p class="doc-p" style="margin:0 0 3px;">dengan ini menyatakan bahwa :</p>
+      <ol class="doc-ol" style="margin:2px 0 8px;padding-left:18px;">
+        <li style="margin-bottom:3px;">Saya sampai dengan tertanggal Surat Pernyataan Tanggung Jawab Mutlak ini TIDAK SEDANG Tugas Belajar dan TIDAK SEDANG terikat BPPS/BPPDN/BPPLN/BUDI-DN/BUDI-LN;</li>
+        <li style="margin-bottom:3px;">Saya aktif penuh waktu melaksanakan Tri Dharma Perguruan Tinggi sejak <strong style="text-decoration:underline;">${escapeHtml(data.sptjm_lkd)}***)</strong> dan sanggup aktif melaksanakan Tri Dharma Perguruan Tinggi <strong style="text-decoration:underline;">${escapeHtml(data.sptjm_kontrak)} ***)</strong>;</li>
+        <li style="margin-bottom:3px;">Saya tidak terikat sebagai pegawai tetap pada Institusi / Lembaga lain;</li>
+        <li style="margin-bottom:3px;">Saya bersedia tunjangan profesi dan tunjangan kehormatan saya dihentikan, apabila terjadi hal-hal yang menyebabkan dihentikannya / dibatalkannya tunjangan profesi dan tunjangan kehormatan sebagaimana yang diatur oleh peraturan perundang-undangan yang berlaku;</li>
+        <li style="margin-bottom:3px;">Seluruh data dan informasi yang tercantum pada surat pernyataan tanggung jawab mutlak ini dan berkas Laporan Kinerja Dosen yang saya sertakan adalah benar dan sesuai dengan aslinya.</li>
+        <li style="margin-bottom:3px;">Apabila ternyata di kemudian hari terbukti terdapat kelebihan atas pembayaran tunjangan profesi dan tunjangan kehormatan yang saya terima, saya bersedia mengembalikan kelebihan tersebut ke Kas Negara;</li>
+        <li style="margin-bottom:3px;">Apabila ternyata di kemudian hari terbukti bahwa pernyataan ini tidak benar dan mengakibatkan kerugian Negara maka saya bersedia mengembalikan seluruh tunjangan profesi dan tunjangan kehormatan yang telah saya terima dan menerima sanksi sesuai peraturan perundang-undangan yang berlaku dan tuntutan hukum lainnya.</li>
       </ol>
-      <p class="doc-p">Demikian Surat Pernyataan ini saya buat dengan sebenarnya tanpa ada tekanan dari pihak lain.</p>
-      <div class="doc-ttd-2col">
-        <div>
-          <div style="height:18px;"></div>
-          <div>Mengetahui :</div>
-          <div>Rektor/<s>Ketua/Direktur</s> **)</div>
-          <div class="doc-ttd-space" style="height:66px;position:relative;">
-            ${includeSign ? `
-              <img src="${OFFICIAL_ASSETS.stempel_rektor}" alt="Stempel UPMS" class="doc-ttd-stempel-rektor" style="left:-14px;width:90px;height:90px;" />
-              <img src="${OFFICIAL_ASSETS.ttd_rektor}" alt="TTD Rektor" class="doc-ttd-sign-rektor" style="left:36px;width:120px;height:70px;" />
-            ` : ""}
-          </div>
-          <div><strong>${escapeHtml(pej.rektor_nama.toUpperCase())}</strong></div>
-          <div>NIP : ${escapeHtml(pej.rektor_nip)}</div>
-        </div>
-        <div>
-          <div>Nganjuk, ${escapeHtml(tglSuratStr)}</div>
-          <div>Yang membuat Pernyataan,</div>
-          <div style="height:18px;"></div>
-          <div class="doc-ttd-space" style="height:66px;"></div>
-          <div><strong>${escapeHtml(prof.nama.toUpperCase())}</strong></div>
-          <div>NIDN : ${escapeHtml(prof.nidn)}</div>
-        </div>
-      </div>
-      <div class="doc-footnote">
+      <p class="doc-p" style="margin:0 0 8px;">Demikian Surat Pernyataan ini saya buat dengan sebenarnya tanpa ada tekanan dari pihak lain.</p>
+      <table style="width:100%;border-collapse:collapse;margin-top:6px;">
+        <tr>
+          <td style="width:52%;vertical-align:top;padding-right:12px;">
+            <div style="height:14px;"></div>
+            <div>Mengetahui :</div>
+            <div>Rektor/<s>Ketua/Direktur</s> **)</div>
+            <div style="height:56px;position:relative;">
+              ${includeSign ? `
+                <img src="${OFFICIAL_ASSETS.stempel_rektor}" alt="Stempel UPMS" style="position:absolute;left:-10px;top:-8px;width:82px;height:82px;object-fit:contain;mix-blend-mode:multiply;" />
+                <img src="${OFFICIAL_ASSETS.ttd_rektor}" alt="TTD Rektor" style="position:absolute;left:32px;top:2px;width:110px;height:62px;object-fit:contain;mix-blend-mode:multiply;" />
+              ` : ""}
+            </div>
+            <div><strong>${escapeHtml(pej.rektor_nama.toUpperCase())}</strong></div>
+            <div>NIP : ${escapeHtml(pej.rektor_nip)}</div>
+          </td>
+          <td style="width:48%;vertical-align:top;">
+            <div>Nganjuk, ${escapeHtml(tglSuratStr)}</div>
+            <div>Yang membuat Pernyataan,</div>
+            <div style="height:14px;"></div>
+            <div style="height:56px;"></div>
+            <div><strong>${escapeHtml(prof.nama.toUpperCase())}</strong></div>
+            <div>NIDN : ${escapeHtml(prof.nidn)}</div>
+          </td>
+        </tr>
+      </table>
+      <div class="doc-footnote" style="margin-top:10px;font-size:9.2px;line-height:1.3;">
         <div style="text-decoration:underline;font-weight:700;">Keterangan :</div>
         <div>*) &nbsp; Dosen tetap yayasan isi dengan Pangkat/Golongan dan masa kerja sesuai SK Inpassing/Penyetaraan Pangkat</div>
         <div>**) &nbsp;Coret yang tidak perlu</div>
@@ -1151,12 +1191,16 @@ function renderLivePreview() {
 
 /* ---------- Ekspor Instan PDF & DOCX (Client-Side + Server Archive) ---------- */
 function buildFileBaseName(tpl, data) {
-  const safeNum = (data.kode_acak || "SPTJM").replace(/[^a-zA-Z0-9_-]/g, "");
+  if (tpl === "SPTJM") {
+    return `${appState.activePeriodId}_SPTJM_${data.tanggal_surat}`;
+  }
+  const safeNum = (data.kode_acak || "000").replace(/[^a-zA-Z0-9_-]/g, "");
   return `${appState.activePeriodId}_${tpl}_${safeNum}_${data.tanggal_surat}`;
 }
 
 function buildStandaloneWordHtml(tpl, data) {
   const inner = buildDocumentHtml(tpl, data);
+  const isSptjm = tpl === "SPTJM";
   return `<!DOCTYPE html>
 <html xmlns:o="urn:schemas-microsoft-com:office:office"
       xmlns:w="urn:schemas-microsoft-com:office:word"
@@ -1165,35 +1209,33 @@ function buildStandaloneWordHtml(tpl, data) {
 <meta charset="utf-8" />
 <title>${buildFileBaseName(tpl, data)}</title>
 <style>
-  @page { size: A4; margin: 1.2cm 1.5cm; }
-  body { font-family: 'Times New Roman', serif; font-size: 11.5pt; color: #111; margin: 0; }
-  .doc-kop { padding: 10px 14px 8px; border-bottom: 3px solid #111; }
-  .doc-kop.kop-putih { background: #FFFFFF; }
-  .doc-kop.kop-kuning { background: #FFFF66; }
-  .doc-kop-grid { display: table; width: 100%; }
-  .doc-kop-logo { width: 72px; height: 72px; float: left; margin-right: 12px; }
-  .doc-kop-lppm-top { text-align: center; font-size: 11pt; font-weight: bold; }
-  .doc-kop-univ { text-align: center; font-size: 14pt; font-weight: bold; }
-  .doc-kop-fakultas { font-size: 7.5pt; font-family: Arial, sans-serif; margin-top: 4px; }
-  .doc-kop-addr { text-align: center; font-size: 8.5pt; margin-top: 4px; }
-  .doc-body { padding: 16px 24px; }
-  .doc-heading { text-align: center; margin-bottom: 14px; }
-  .doc-heading-title { font-size: 13pt; font-weight: bold; text-decoration: underline; }
-  .doc-heading-num { font-size: 11.5pt; font-weight: bold; }
-  .doc-p { text-align: justify; margin: 0 0 9px; }
-  .doc-kv { width: 100%; border-collapse: collapse; margin: 6px 0 10px; }
-  .doc-kv td { padding: 2px 4px; vertical-align: top; }
-  .doc-kv td.k { width: 170px; }
-  .doc-kv td.c { width: 12px; }
-  .doc-table { width: 100%; border-collapse: collapse; margin: 10px 0; }
-  .doc-table th, .doc-table td { border: 1px solid #111; padding: 5px; }
-  .doc-table th { background: #F5F5F5; text-align: center; }
-  .doc-ol { margin: 6px 0 12px 18px; }
-  .doc-ol li { margin-bottom: 4px; text-align: justify; }
+  @page { size: A4 portrait; margin: ${isSptjm ? "0.6cm 1.0cm" : "0.9cm 1.3cm"}; }
+  body { font-family: 'Times New Roman', Georgia, serif; font-size: ${isSptjm ? "10pt" : "11.5pt"}; color: #111111; margin: 0; padding: 0; background: #FFFFFF; }
+  .doc-body { padding: ${isSptjm ? "8px 18px 10px" : "16px 26px 20px"}; }
+  .doc-heading { text-align: center; margin-bottom: ${isSptjm ? "8px" : "14px"}; }
+  .doc-heading-title { font-size: ${isSptjm ? "12.5pt" : "13.5pt"}; font-weight: bold; text-decoration: underline; letter-spacing: 2px; }
+  .doc-heading-title.tight { letter-spacing: 0.2px; text-decoration: none; }
+  .doc-heading-num { font-size: 11.5pt; font-weight: bold; margin-top: 2px; }
+  .doc-p { text-align: justify; margin: 0 0 ${isSptjm ? "5px" : "9px"}; }
+  .doc-kv { width: 100%; border-collapse: collapse; margin: 4px 0 8px; }
+  .doc-kv td { padding: 1.5px 3px; vertical-align: top; }
+  .doc-kv td.k { width: 160px; white-space: nowrap; }
+  .doc-kv td.c { width: 12px; text-align: center; }
+  .doc-kv.indent { margin-left: 30px; width: calc(100% - 30px); }
+  .doc-member-sep { border-bottom: 1px solid #333333; margin: 5px 0 8px 30px; }
+  .doc-table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 10.5pt; }
+  .doc-table th, .doc-table td { border: 1px solid #111111; padding: 4px 6px; }
+  .doc-table th { background: #F5F5F5; text-align: center; font-weight: bold; }
+  .doc-table td.center { text-align: center; }
+  .doc-ol { margin: 3px 0 8px; padding-left: 18px; }
+  .doc-ol li { margin-bottom: 3px; text-align: justify; }
   .doc-ttd-right { margin-top: 22px; text-align: right; }
-  .doc-ttd-box { display: inline-block; width: 250px; text-align: left; }
-  .doc-ttd-2col { width: 100%; margin-top: 18px; }
-  .doc-footnote { margin-top: 16px; font-size: 9pt; }
+  .doc-ttd-box { display: inline-block; width: 255px; text-align: left; }
+  .doc-ttd-space { height: 70px; position: relative; }
+  .doc-ttd-stempel-rektor { position: absolute; left: -40px; top: -10px; width: 96px; height: 96px; }
+  .doc-ttd-sign-rektor { position: absolute; left: 24px; top: 4px; width: 128px; height: 74px; }
+  .doc-ttd-lppm-combo { width: 220px; height: auto; display: block; margin-top: -4px; margin-left: -20px; }
+  .doc-footnote { margin-top: 10px; font-size: 8.5pt; line-height: 1.3; }
 </style>
 </head>
 <body>${inner}</body>
@@ -1221,29 +1263,62 @@ function downloadCurrentPdf(overrideTpl, overrideData) {
   const data = overrideData || formState;
   const filename = `${buildFileBaseName(tpl, data)}.pdf`;
 
-  const tempEl = document.createElement("div");
-  tempEl.className = "a4-paper";
-  tempEl.style.width = "794px";
-  tempEl.style.boxShadow = "none";
-  tempEl.innerHTML = buildDocumentHtml(tpl, data);
-
-  if (window.html2pdf) {
-    showToast("Menyiapkan file PDF A4...", "info");
-    const opt = {
-      margin: 0,
-      filename,
-      image: { type: "jpeg", quality: 0.96 },
-      html2canvas: { scale: 2, useCORS: true, backgroundColor: "#FFFFFF" },
-      jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
-    };
-    window.html2pdf().set(opt).from(tempEl).save().then(() => {
-      showToast("File PDF berhasil diunduh.", "success");
-    }).catch(() => {
-      window.print();
-    });
-  } else {
+  if (!window.html2pdf) {
     window.print();
+    return;
   }
+
+  showToast("Menyiapkan file PDF presisi 1 halaman A4...", "info");
+
+  // Render di container tersembunyi pada top:0 agar html2canvas TIDAK kena offset scroll halaman
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;left:-10000px;top:0;width:794px;background:#FFFFFF;z-index:-1;margin:0;padding:0;";
+
+  const paper = document.createElement("div");
+  paper.className = "a4-paper";
+  paper.style.cssText = "width:794px;min-height:auto;height:auto;max-width:794px;box-shadow:none;border-radius:0;margin:0;background:#FFFFFF;color:#111111;";
+  paper.innerHTML = buildDocumentHtml(tpl, data);
+
+  host.appendChild(paper);
+  document.body.appendChild(host);
+
+  // Pastikan tinggi konten selalu muat tepat di 1 halaman A4 (1120px pada lebar 794px)
+  const measuredH = paper.scrollHeight;
+  const maxA4H = 1110;
+  if (measuredH > maxA4H) {
+    const scale = maxA4H / measuredH;
+    paper.style.transformOrigin = "top center";
+    paper.style.transform = `scale(${scale.toFixed(4)})`;
+    host.style.height = `${maxA4H}px`;
+    host.style.overflow = "hidden";
+  }
+
+  const opt = {
+    margin: 0,
+    filename,
+    image: { type: "jpeg", quality: 0.96 },
+    html2canvas: {
+      scale: 2,
+      useCORS: true,
+      backgroundColor: "#FFFFFF",
+      scrollX: 0,
+      scrollY: 0,
+      x: 0,
+      y: 0,
+      windowWidth: 794,
+      height: Math.min(measuredH, maxA4H)
+    },
+    jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+    pagebreak: { mode: ["avoid-all"] }
+  };
+
+  window.html2pdf().set(opt).from(host).save().then(() => {
+    host.remove();
+    showToast("File PDF 1 halaman A4 berhasil diunduh.", "success");
+  }).catch(() => {
+    host.remove();
+    window.print();
+  });
 }
 
 /* ---------- Simpan & Generate (Optimistic UI + CORS-Safe POST) ---------- */
@@ -1609,8 +1684,8 @@ async function syncFromBackend(showNotify) {
     const data = await resp.json();
     if (!data.ok) throw new Error(data.error || "Respon GAS tidak valid");
     if (data.periods?.length) appState.periods = data.periods;
-    if (data.profile) appState.profile = { ...appState.profile, ...data.profile };
-    if (data.pejabat) appState.pejabat = { ...appState.pejabat, ...data.pejabat };
+    if (data.profile) { appState.profile = normalizeProfileData(data.profile); initSptjmDefaults(); }
+    if (data.pejabat) appState.pejabat = normalizePejabatData(data.pejabat);
     if (Array.isArray(data.history)) appState.history = data.history;
     saveToCache();
     renderPeriodSelect();
